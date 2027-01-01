@@ -1,12 +1,15 @@
-"""Finite exact regression tests for asynchronous computation with one-use ports, Python 3.9+.
+#!/usr/bin/env python3
+"""Exact finite checks of clock-free adaptive MPC. Python 3.8+, standard library.
 
-No file input, imports of the construction, random samples or third-party code.
-The finite checks cannot establish asymptotic hardness, UC or Type III results.
+Qian Peng and Peiwei Wu, v1.1.0. Run with python3 -I -B verify.py.
+The tests enumerate small schedules, classical probability laws and operator
+examples. They use no input files or network. They do not prove the general
+security, composition or impossibility results in the accompanying paper.
 """
 from collections import Counter, defaultdict
 from fractions import Fraction as F
-from itertools import combinations, permutations, product
-from math import comb, prod
+from itertools import combinations, combinations_with_replacement, permutations, product
+from math import comb
 
 
 def require(truth, detail):
@@ -18,40 +21,89 @@ def bits(n):
     return product((0, 1), repeat=n)
 
 
-def parity(values):
-    return sum(values) % 2
+def parity(seq):
+    return sum(seq) & 1
+
+
+def dot(x, y):
+    return parity(a & b for a, b in zip(x, y))
+
+
+def same_law(left, right):
+    """Allow two enumerations to use different numbers of fair bits."""
+    a, b = sum(left.values()), sum(right.values())
+    assert a and b and left.keys() == right.keys()
+    assert all(left[key] * b == right[key] * a for key in left)
+
+
+def matmul(a, b):
+    return [[sum(x * y for x, y in zip(row, col)) for col in zip(*b)]
+            for row in a]
+
+
+def transpose(a):
+    return [list(r) for r in zip(*a)]
+
+
+def matrix_diff(a, b):
+    return [[x - y for x, y in zip(r, s)] for r, s in zip(a, b)]
+
+
+def eye(n):
+    return [[int(i == j) for j in range(n)] for i in range(n)]
+
+
+def scale(t, a):
+    return [[t * x for x in row] for row in a]
+
+
+def check_pad_fibers():
+    # Compute the collision probability without assuming universality.
+    for data in bits(4):
+        X = (data[:2], data[2:])
+        images = [tuple(dot(row, v) for row in X) for v in bits(2)]
+        size = len(set(images))
+        collisions = 0
+        for u in images:
+            for r in bits(4):
+                collisions += (dot(r[:2], u) == dot(r[2:], u) == 0)
+        assert F(collisions, 64) == F(1, 4) + F(3, 4 * size)
+    # Retaining an independent suffix does not identify the spent segment.
+    for msg in range(4):
+        assert Counter((k ^ msg, tail) for k in range(4) for tail in range(4)) == (
+            Counter(product(range(4), repeat=2)))
 
 
 class InvalidOrder(Exception):
     pass
 
 
-def explore(k, rounds, early=False, no_final_wait=False):
+def explore(k, phases, early=False, no_final_wait=False):
     """Concrete first-winner channels, including post-corruption genuine races.
 
     PCs count executed actions, even PCs send and odd PCs lock. Posts are
     reconstructed from all PCs, including each frozen PC of a lost sender.
-    'cut' counts actual F events, independent of the minimum current PC.
+    'cut' counts actual installations, independent of the minimum current PC.
     """
     players = tuple(range(k))
-    final = 2 * rounds
+    final = 2 * phases
     slots = []
-    for r in range(rounds + 1):
+    for r in range(phases + 1):
         for i, j in permutations(players, 2):
-            if r < rounds or i < j:
+            if r < phases or i < j:
                 slots.append((i, j, r))
-    require(len(slots) == (2 * rounds + 1) * comb(k, 2), "network size")
+    require(len(slots) == (2 * phases + 1) * comb(k, 2), "network size")
     rx = [0] * k
     tx = [0] * k
     need = [[0] * (final + 1) for _ in players]
     sent = [[0] * (final + 2) for _ in players]
-    byround = [0] * (rounds + 1)
+    by_phase = [0] * (phases + 1)
     for n, (i, j, r) in enumerate(slots):
         b = 1 << n
         rx[j] |= b
         tx[i] |= b
-        byround[r] |= b
-        if r < rounds or not no_final_wait:
+        by_phase[r] |= b
+        if r < phases or not no_final_wait:
             need[j][2 * r + int(i > j)] |= b
         post_pc = 2 * r + int(i > j and not early)
         for pc in range(post_pc + 1, final + 2):
@@ -63,17 +115,17 @@ def explore(k, rounds, early=False, no_final_wait=False):
                             sum(tx[i] for i in players if i not in live))
     root = ((0,) * k, (1 << k) - 1, 0, 0, 0)
     seen = {root}
-    frontier = [root]
+    todo = [root]
     installs = races = conflict = completed = preposts = partial = 0
-    while frontier:
-        pc, mask, full, forged, cut = frontier.pop()
+    while todo:
+        pc, mask, full, forged, cut = todo.pop()
         live, readable, faulty = live_masks[mask]
         available = sum(sent[i][pc[i]] for i in players)
         require(not (forged & ~faulty) and not (forged & ~full), "forged identity")
         require(not (full & ~forged & ~available), "unposted genuine")
         require(not (full & ~readable), "dead inbox")
         for r in range(cut):
-            require(not (byround[r] & readable & ~full), "changed installed inbox")
+            require(not (by_phase[r] & readable & ~full), "changed installed inbox")
         done = tuple(i for i in live if pc[i] == final + 1)
         if 0 < len(done) < len(live):
             partial += 1
@@ -89,11 +141,11 @@ def explore(k, rounds, early=False, no_final_wait=False):
             if a % 2 == 0 and any(pc[j] <= a for j in live if j < i):
                 raise InvalidOrder("ascending order")
             if a % 2:
-                require(not (byround[a // 2] & rx[i] & ~full), "incomplete lock")
+                require(not (by_phase[a // 2] & rx[i] & ~full), "incomplete lock")
             newcut = cut
             if a % 2 == 0 and a // 2 > cut:
-                require(a // 2 == cut + 1, "skipped F")
-                required = byround[cut] & readable
+                require(a // 2 == cut + 1, "skipped installation")
+                required = by_phase[cut] & readable
                 require(not (required & ~full), "premature installation")
                 require(not (required & forged & ~faulty), "wrong honest payload")
                 installs += 1
@@ -112,7 +164,7 @@ def explore(k, rounds, early=False, no_final_wait=False):
                 pending ^= b
                 if is_fake and b & available:
                     races += 1
-                if is_fake and rounds > 1 and b & byround[1] and max(pc) < 2:
+                if is_fake and phases > 1 and b & by_phase[1] and max(pc) < 2:
                     preposts += 1
                 nxt.append((pc, mask, full | b, forged | (b if is_fake else 0), cut))
         if not nxt and len(live) == k:
@@ -125,10 +177,10 @@ def explore(k, rounds, early=False, no_final_wait=False):
         for state in nxt:
             if state not in seen:
                 seen.add(state)
-                frontier.append(state)
+                todo.append(state)
     require(completed == 1 and min(partial, installs, conflict, races) > 0, "coverage")
-    require(rounds < 2 or preposts, "preposts")
-    print("wrapper", (k, rounds), "states", len(seen), "F", installs,
+    require(phases < 2 or preposts, "preposts")
+    print("wrapper", (k, phases), "states", len(seen), "installations", installs,
           "post-send splits", conflict, "partial final cuts", partial)
     return len(seen)
 
@@ -155,7 +207,7 @@ def maps(s, alphabet):
 
 
 def echoes_and_guards():
-    """Branch on the surviving set after each F. Sender 0 originally sent 0."""
+    """Branch on the surviving set after each installation. Sender 0 originally sent 0."""
     parties = (0, 1, 2)
     alphabet = (0, 1, None)
     cases = changed = mixed = 0
@@ -193,621 +245,1397 @@ def echoes_and_guards():
           "split acceptance", mixed, "guard/loss cases", guards)
 
 
-def registrations():
-    # Already lost owner, two surviving verifiers. The delivered offset is
-    # allowed to differ both from the original send and across verifiers.
-    count = 0
-    for m in (1, 2, 3, 4, 5):
-        for selected in bits(m):
-            for installed in bits(m):
-                assigned = tuple(x ^ y for x, y in zip(selected, installed))
-                majority = int(sum(assigned) > m // 2)
-                need = sum(x == majority for x in assigned)
-                successes = sum(not any(hidden) for hidden in bits(need))
-                require(F(successes, pow(2, need)) <= F(1, pow(2, (m + 1) // 2)), "tag bound")
-                count += 1
-    for lam in (1, 2, 3):
-        for x0, x1 in ((0, 1), (1, 0)):
-            for u, v in product(bits(lam), repeat=2):
-                accepts = 0
-                for c in bits(lam):
-                    z0 = tuple(y ^ (b & x0) for y, b in zip(u, c))
-                    z1 = tuple(y ^ (b & x1) for y, b in zip(v, c))
-                    accepts += z0 == z1
-                require(accepts == 1, "common registration")
-                # Negative control: postponing mask storage defeats this count.
-                require(all(tuple(a ^ b for a, b in zip(u, c)) == tuple(
-                    a ^ (b & (x0 ^ x1)) for a, b in zip(u, c)) for c in bits(lam)),
-                    "late mask control")
-                count += 1
-    fractions = tuple(F(i, 7) for i in range(5))
+def check_tag_offsets():
+    for x in (0, 1):
+        actual = Counter()
+        for p, d, v in bits(3):
+            e = x ^ v
+            tag = p ^ (d & v)
+            pair = (p ^ (e & d), p ^ ((1 ^ e) & d))
+            assert tag == pair[x]
+            actual[e, pair, tag] += 1
+        expected = Counter((e, (a, b), (a, b)[x]) for e, a, b in bits(3))
+        assert actual == expected
+    for v, t, e in bits(3):
+        tables = []
+        for d in (0, 1):
+            p = t ^ (v & d)
+            tables.append([p ^ (d & (j ^ e)) for j in (0, 1)])
+        x = v ^ e
+        assert {r[x] for r in tables} == {t}
+        assert {r[1-x] for r in tables} == {0, 1}
+    for m in range(1, 9):
+        for choices in bits(m):
+            majority = int(sum(choices) * 2 > m)
+            unseen = sum(x == majority for x in choices)
+            assert unseen >= (m + 1) // 2
+
+
+def check_split_exposure():
+    for length in range(1, 6):
+        observations = {}
+        for cells in bits(length):
+            claim = parity(cells)
+            actual, sim = Counter(), Counter()
+            for left in bits(length):
+                right = tuple(x ^ y for x, y in zip(cells, left))
+                sums = (parity(left), parity(right))
+                side = sums[0] ^ claim
+                reveal = (left, right)[side]
+                actual[sums, side, reveal, left, right] += 1
+            for first in (0, 1):
+                sums = (first, first ^ claim)
+                side = first ^ claim
+                for prefix in bits(length-1):
+                    seen = prefix + (parity(prefix) ^ sums[side],)
+                    other = tuple(x ^ y for x, y in zip(seen, cells))
+                    left, right = (other, seen) if side else (seen, other)
+                    sim[sums, side, seen, left, right] += 1
+            assert actual == sim
+            view = Counter(key[:3] for key in actual)
+            assert observations.setdefault(claim, view) == view
     for n in range(1, 5):
-        for f in product(fractions, repeat=n):
-            agree = (1 + prod(1 - 2*x for x in f)) / 2
-            require(1 - agree/2 <= F(11, 14), "false affine opening")
-    print("tag and registration cases", count, "split bound through support 4")
+        for counts in product(range(5), repeat=n):
+            q = F(1)
+            for c in counts:
+                q *= 1 - 2 * F(c, 7)
+            assert (1+q)/2 >= F(3, 7)
 
 
-
-def windows_and_erasure():
-    # The two roles are separate. An unused slot's stock survives failure.
-    # "F" steps install public payloads only, including the late replacement.
-    steps = (
-        ("collect S", "S", {"bank", "raw"}, {"port"}),
-        ("collect T", "T", {"bank", "raw"}, {"port"}),
-        ("image S", "S", {"image"}, {"raw"}),
-        ("image T", "T", {"image"}, {"raw"}),
-        ("seed S", "S", {"pad0", "pad1"}, {"image"}),
-        ("seed T", "T", {"pad0", "pad1"}, {"image"}),
-        ("commit", "T", {"opening"}, set()),
-        ("replyF", None, set(), set()),
-        ("open", "T", set(), {"opening"}),
-        ("b0", "T", {"v", "secret"}, {"pad0"}),
-        ("columnF", None, set(), set()),
-        ("sendCipher", "S", {"p", "d"}, {"pad0", "pad1"}),
-        ("cipherF", None, set(), set()),
-        ("decode", "T", {"t"}, {"secret", "pad1"}),
-        ("compress S", "S", {"cell"}, {"p", "d"}),
-        ("compress T", "T", {"cell"}, {"v", "t"}),
-        ("output S", "S", {"result"}, {"cell"}),
-        ("output T", "T", {"result"}, {"cell"}),
-    )
-    state = {role: {"port", "input"} for role in "ST"}
-    reports = {"start": {r: frozenset(x) for r, x in state.items()}}
-    for action, role, put, delete in steps:
-        previous = {r: frozenset(x) for r, x in state.items()}
-        if role:
-            require(delete <= state[role], ("missing before erasure", action))
-            state[role] = (state[role] - delete) | put
-        reports[action] = {r: frozenset(x) for r, x in state.items()}
-        for r in "ST":
-            if r != role:
-                require(reports[action][r] == previous[r], "private write at F or remote S")
-            if "bank" in state[r]:
-                require("port" not in state[r], "used port still available")
-                failed = state[r] & {"input", "bank"}
-                require(failed == {"input", "bank"}, "failure erased unrelated slot")
-    require("port" in reports["collect S"]["T"], "early activation of T")
-    require("opening" in reports["replyF"]["T"] and "opening" not in reports["open"]["T"],
-            "opening lifetime")
-    for tag in ("sendCipher", "cipherF"):
-        require(reports[tag]["S"] == {"input", "bank", "p", "d"}, "atomic key deletion")
-        require(reports[tag]["T"] == {"input", "bank", "secret", "v", "pad1"},
-                "premature receiver deletion")
-    require(reports["decode"]["T"] == {"input", "bank", "v", "t"}, "decode")
-    require(all(x == {"input", "bank", "result"} for x in state.values()), "final state")
-    for m0, m1, v, changed in bits(4):
-        saved = (m0, m0 ^ m1)
-        decoded = (m0, m1)[v] ^ changed
-        require((decoded == saved[0] ^ (v & saved[1])) == (changed == 0),
-                "late ciphertext must be charged to affected slot")
-    # Interleavings of the order of two slots' two open/close pairs.
-    windows = 0
-    for left in combinations(range(8), 4):
-        active = [None, None]
-        cursor = [0, 0]
-        snapshots = [tuple(active)]
-        for t in range(8):
-            which = int(t not in left)
-            pc = cursor[which]
-            active[which] = pc // 2 if pc % 2 == 0 else None
-            cursor[which] += 1
-            snapshots.append(tuple(active))
-        for losses in combinations(range(len(snapshots)), 2):
-            for slot in (0, 1):
-                affected = {snapshots[t][slot] for t in losses} - {None}
-                require(len(affected) <= 2, "per-session interruption budget")
-            windows += 1
-    # The commitment reply is definitive at F only. Exercise a pending
-    # loss at every gap, including before F after a provisional packet.
-    for first, installed in bits(2):
-        for loss in range(6):
-            def stop():
-                pending = []
-                for step in range(4):
-                    if step == loss:
-                        return ("request", step, tuple(pending))
-                    if step == 1:
-                        pending.append(first)
-                    if step == 3:
-                        return ("reply", installed, tuple(pending))
-                raise AssertionError("missing stop")
-            sampled, discarded = stop(), stop()
-            require(sampled == discarded, "classical prefix replay")
-            report_calls = []
-            if sampled[0] == "request":
-                report_calls.append(sampled[1])
-            require(report_calls == ([loss] if loss < 4 else []), "corruption count")
-            if loss >= 4:
-                require(sampled[1] == installed, "used provisional reply")
-    print("local report cuts", len(reports), "concurrent interruption histories", windows)
+def check_registration_and_local_product():
+    for x, y, a, b in bits(4):
+        passing = [c for c in (0, 1) if a ^ (c & x) == b ^ (c & y)]
+        if x != y:
+            assert len(passing) == 1
+    for a, b, f, u, w, g in bits(6):
+        A, B = a ^ u, b ^ w
+        lhs = f ^ g ^ (B & u) ^ (A & w) ^ (A & B)
+        assert lhs == f ^ g ^ (a & b) ^ (u & w)
+        assert not (g == u*w and lhs == 0 and f != a*b)
+    for challenge in range(2):
+        visible = []
+        for a, b in bits(2):
+            visible.append(Counter((u, w, u*w) if not challenge
+                                   else (a ^ u, b ^ w, 0) for u, w in bits(2)))
+        assert all(v == visible[0] for v in visible)
 
 
-def compress(g, p, d, v, t, override_d=None, override_g=None):
-    rows = [range(i*g, (i+1)*g) for i in range(g)]
-    delta = tuple(d[j] ^ d[j//g*g] for j in range(g*g))
-    received = delta if override_d is None else override_d
-    vs = [parity(v[j] for j in row) for row in rows]
-    out_t = parity(t[j] ^ (received[j] & v[j]) for j in range(g*g))
-    gamma = tuple(x ^ vs[0] for x in vs)
-    seen = gamma if override_g is None else override_g
-    out_p = parity(p) ^ parity(seen[i] & d[g*i] for i in range(g))
-    return delta, gamma, out_p, parity(d[::g]), vs[0], out_t
-
-
-def arrays():
-    fibers = defaultdict(Counter)
-    for p, d, v in product(bits(4), repeat=3):
-        t = tuple(x ^ (y & z) for x, y, z in zip(p, d, v))
-        delta, gamma, a, b, c, e = compress(2, p, d, v, t)
-        require(a ^ e == (b & c), "combined equation")
-        fibers[delta, gamma][a, b, c] += 1
-    require(all(len(law) == 8 and len(set(law.values())) == 1
-                for law in fibers.values()), "honest array conditional law")
-    cases = 0
-    for count in range(3):
-        for lost in combinations(range(9), count):
-            row = next(i for i in range(3) if all(3*i+j not in lost for j in range(3)))
-            pivot = [next(3*i+j for j in range(3) if 3*i+j not in lost) for i in range(3)]
-            for background in range(4):
-                b = tuple((i + i//3 + background) % 2 for i in range(9))
-                c = tuple((i//2 + background//2) % 2 for i in range(9))
-                base_d = tuple(0 if i % 3 == 0 else b[i] for i in range(9))
-                base_g = (0, c[1], b[2])
-                sf, tf = defaultdict(list), defaultdict(list)
-                for free in bits(3):
-                    d, v = list(b), list(c)
-                    for j in range(3):
-                        d[3*row+j] = free[j]
-                        v[pivot[j]] = free[j]
-                    p = [x ^ (z & a) for x, z, a in zip(c, b, d)]
-                    t = [x ^ (z & a) for x, z, a in zip(b, c, v)]
-                    dd, gg, a, x, y, e = compress(3, p, d, v, t, base_d, base_g)
-                    sf[dd].append((x, a))
-                    tf[gg].append((y, e))
-                for group in (sf, tf):
-                    for values in group.values():
-                        require(sorted(x for x, _ in values) == [0, 1], "missing pivot")
-                        slope = values[0][1] ^ values[1][1]
-                        require(len({a ^ (slope & x) for x, a in values}) == 1, "affine law")
-                cases += 1
-    print("array fibers", len(fibers), "affected-pattern/background cases", cases)
-
-
-def proof_prefixes():
-    # Two requested variables. Challenge and next exposure depend on both sums.
-    def law(cells):
-        out = Counter()
-        for left in bits(2):
-            right = tuple(x ^ y for x, y in zip(left, cells))
-            sums = parity(left), parity(right)
-            side = (sums[0] | sums[1]) ^ sums[0]
-            opened = (left, right)[side]
-            tags = tuple(((1, 0), (0, 0))[i][x] for i, x in enumerate(opened))
-            out[sums, side, opened, tags] += 1
-            mate = tuple(a ^ x for a, x in zip(cells, opened))
-            require(mate == (right, left)[side], "live mate")
-        return out
-    for x in bits(2):
-        require(law(x) == law(tuple(1-y for y in x)), "adaptive proof history")
-    # Letter e may change after transmission. The saved report always uses
-    # the honest value, while the one-time submission uses the installed one.
-    for x, r, delivered in bits(3):
-        honest = x ^ r
-        report = x ^ honest
-        require(report == r and ((delivered ^ report) == x) == (delivered == honest),
-                "input assignment")
-    print("split proof histories and late masked-input assignments passed")
-
-
-
-EDGES = tuple(combinations(range(3), 2))
-
-
-def incident(i):
-    return [edge for edge in EDGES if i in edge]
-
-
-def exposure_index(first, record):
-    return [i for i in range(3) if i != first][parity(record)]
-
-
-def gate_output_trials():
-    """Enumerate real coins and independently sample simulated reports.
-
-    One cross term 0 -> 1, output to 2. First loss after the first
-    nominal opening. The second identity is chosen from the first report.
-    """
-    def report(i, data, pads, rho):
-        rec = data[i] if i != 2 else (rho,)
-        return tuple(rec) + tuple(pads[e] for e in incident(i))
-
-    checked = 0
-    for x, y in bits(2):
-        real, sim = Counter(), Counter()
-        for p, d, v, rho, *coins in bits(7):
-            t = p ^ (d & v)
-            a, b = x ^ d, y ^ v
-            w = (p ^ (b & d) ^ (a & b), t ^ (a & v), 0)
-            pads = dict(zip(EDGES, coins))
-            z = tuple(w[i] ^ parity(pads[e] for e in incident(i)) ^ (rho if i == 2 else 0)
-                      for i in range(3))
-            require(parity(z) ^ rho == (x & y), "output equation")
-            data = ((p, d), (v, t))
-            first = (a + b + 2*z[0]) % 3
-            one = report(first, data, pads, rho)
-            second = exposure_index(first, one)
-            two = report(second, data, pads, rho)
-            real[a, b, z, first, one, second, two] += 1
-        for a, b, z0, z1, z2, free_field, free_edge in bits(7):
-            z = (z0, z1, z2)
-            i = (a + b + 2*z0) % 3
-            data, pads, saves = [None, None], {}, []
-            rho = None
-            for step in range(2):
-                # Only read this exposed party's own private input or list.
-                if i == 0:
-                    d = a ^ x
-                    p = free_field if data[1] is None else data[1][1] ^ (d & data[1][0])
-                    data[0] = (p, d)
-                    share = p ^ (b & d) ^ (a & b)
-                elif i == 1:
-                    v = b ^ y
-                    t = free_field if data[0] is None else data[0][0] ^ (data[0][1] & v)
-                    data[1] = (v, t)
-                    share = t ^ (a & v)
-                else:
-                    rho = (x & y) ^ parity(z)
-                    share = rho
-                new = [edge for edge in incident(i) if edge not in pads]
-                if len(new) == 2:
-                    pads[new.pop(0)] = free_edge
-                pads[new[0]] = z[i] ^ share ^ parity(pads.get(e, 0) for e in incident(i))
-                obs = report(i, data, pads, rho)
-                saves.extend((i, obs))
-                i = exposure_index(i, obs)
-            sim[(a, b, z, *saves)] += 1
-        require(real == sim, "adaptive joint report law")
-        checked += sum(real.values())
+def check_candidate_tests():
+    for p, d, a, b in bits(4):
+        # With the T owner honest, m(v)=p+dv and a+bv is the declaration.
+        if (p, d) != (a, b):
+            count = sum(flag and (p ^ (d & v)) != (a ^ (b & v))
+                        for flag, v in bits(2))
+            assert count >= 1
+        # With the S owner honest, fixed old choice/return and fresh slope.
+        j, w, v, t = p, d, a, b
+        if (j, w) != (v, t):
+            count = sum(flag and (w ^ ((j ^ v) & slope)) != t
+                        for flag, slope in bits(2))
+            assert count >= 1
+    for adversary in bits(4):
+        flags = Counter(tuple(a ^ b for a, b in zip(adversary, other))
+                        for other in bits(4))
+        assert len(flags) == 16 and set(flags.values()) == {1}
+        for errors in bits(4):
+            survivors = sum(all(not (x and y) for x, y in zip(f, errors))
+                            for f in flags)
+            assert survivors == 2 ** (4-sum(errors))
     for n in range(1, 6):
-        edges = tuple(combinations(range(n), 2))
-        law = Counter(tuple(parity(w for e, w in zip(edges, coins) if i in e)
-                            for i in range(n)) for coins in bits(len(edges)))
-        require(len(law) == pow(2, n - 1) and all(parity(v) == 0 for v in law), "parity image")
-        require(set(law.values()) == {pow(2, len(edges) - n + 1)}, "incidence fibers")
-    print("adaptive gate/output histories", checked, "incidence through k=5")
+        mass = sum(all(not (x and y) for x, y in zip(z[:n], z[n:]))
+                   for z in bits(2*n))
+        assert F(mass, 4**n) == F(3, 4)**n
 
 
-
-# Exact finite matrix calculations for the operator identities.
-def transpose(a):
-    return tuple(zip(*a))
-
-
-def mm(a, b):
-    bt = transpose(b)
-    return tuple(tuple(sum(x * y for x, y in zip(row, col)) for col in bt) for row in a)
+def comparison(a, b):
+    p, d, v, t = a
+    q, e, w, u = b
+    D, G = d ^ e, v ^ w
+    return D, G, p ^ q ^ (G & d), t ^ u ^ (D & w)
 
 
-def add(*matrices):
-    return tuple(tuple(sum(items) for items in zip(*rows)) for rows in zip(*matrices))
+def check_candidates_and_blocks():
+    for x in bits(8):
+        a, b = x[:4], x[4:]
+        _, _, p, q = comparison(a, b)
+        err = lambda z: z[0] ^ z[3] ^ (z[1] & z[2])
+        assert p ^ q == err(a) ^ err(b)
+    for p, d, v in bits(3):
+        first = (p, d, v, p ^ (d & v))
+        hist = Counter(comparison(first, (q, e, w, q ^ (e & w)))
+                       for q, e, w in bits(3))
+        assert hist == Counter((a, b, c, c) for a, b, c in bits(3))
+    for p, d, q, e in bits(4):
+        for side in range(2):
+            hist = defaultdict(Counter)
+            for v, w in bits(2):
+                if side == 0:
+                    a, b = (p, d, v, p ^ (d & v)), (q, e, w, q ^ (e & w))
+                else:
+                    a, b = (p ^ (v & d), v, d, p), (q ^ (w & e), w, e, q)
+                hist[comparison(a, b)][v] += 1
+            assert all(x == Counter((0, 1)) for x in hist.values())
 
 
-def scale(t, a):
-    return tuple(tuple(t * x for x in row) for row in a)
+def check_product_exposures():
+    # All prefixes and both orders, with full two-sided data returned for
+    # the comparison. The same test marginalizes to one exposure.
+    for x, y in bits(2):
+        for prefix in range(3):
+            real = Counter()
+            for p, d, v in bits(3):
+                t = p ^ (d & v)
+                A, B = x ^ d, y ^ v
+                left, right = p ^ (B & d) ^ (A & B), t ^ (A & v)
+                assert left ^ right == x * y
+                real[(A, B)[:prefix], (p, d), (v, t)] += 1
+            for order in range(2):
+                ideal = Counter()
+                for visible in bits(prefix):
+                    for coins in bits(3 - prefix):
+                        unused = iter(coins)
+                        d = visible[0] ^ x if prefix >= 1 else next(unused)
+                        v = visible[1] ^ y if prefix == 2 else next(unused)
+                        first = next(unused)
+                        if order:
+                            t, p = first, first ^ (v & d)
+                        else:
+                            p, t = first, first ^ (v & d)
+                        ideal[visible, (p, d), (v, t)] += 1
+                assert real == ideal
+        for v, t in bits(2):
+            assert Counter(x ^ d for d in (0, 1)) == Counter((0, 1))
+            for A in (0, 1):
+                d = A ^ x
+                p = t ^ (v & d)
+                assert p ^ t == d * v
 
 
-def tensor(a, b):
-    # Finite test representation only. No tensor assumption in the proof.
-    return tuple(tuple(x * y for x in ra for y in rb) for ra in a for rb in b)
+def edge(i, j):
+    return (min(i, j), max(i, j))
 
 
-def sandwich(operator, effect):
-    return mm(transpose(operator), mm(effect, operator))
+def incidence(i, pads):
+    return parity(v for pair, v in pads.items() if i in pair)
 
 
-def check_operators():
-    # Matrix units in the two-projection corner. The infinite isometry that
-    # produces the corner in a type III algebra is not a finite matrix.
-    e = ((1, 0), (0, 0))
-    w = ((0, 0), (1, 0))
-    f = ((0, 0), (0, 1))
-    one = add(e, f)
-    require(mm(transpose(w), w) == e and mm(w, transpose(w)) == f, "partial isometry")
-    plus, minus = (scale(F(1, 2), add(one, scale(s, w), scale(s, transpose(w))))
-                   for s in (1, -1))
-    zero = scale(0, one)
-    require(mm(plus, plus) == plus and mm(minus, minus) == minus, "projections")
-    require(mm(plus, minus) == zero and add(plus, minus) == one, "perfect sign test")
-    for projector in (e, f):
-        require(sandwich(projector, plus) == sandwich(projector, minus)
-              == scale(F(1, 2), projector), "outcome and state after measurement")
-
-    # An unobserved two-step, branch-dependent completion on the first lab.
-    completion = [tensor(mm(b, a), one) for a in (e, f)
-                  for b in ((plus, minus) if a == e else (e, f))]
-    for b in (e, f, w, transpose(w)):
-        x = tensor(one, b)
-        require(add(*(sandwich(k, x) for k in completion)) == x, "retired lab locality")
-    x = tensor(plus, one)
-    require(add(*(sandwich(k, x) for k in completion)) != x, "retired port must be excluded")
-
-    # A handed-over first lab. Context uses the first lab after transfer.
-    early = tensor(plus, one)
-    context = tensor(e, one)
-    later = (tensor(one, e), tensor(one, f))
-    paths = [mm(late, mm(context, early)) for late in later]
-    require(all(path == mm(context, mm(late, early)) for path, late in zip(paths, later)),
-          "grouping future operations")
-    require(paths[0] != mm(later[0], mm(early, context)), "invalid crossing of past operation")
-    pullback = add(*(mm(transpose(path), path) for path in paths))
-    require(pullback == sandwich(early, mm(transpose(context), context)),
-          "prefix from complete histories after handover")
-    print("operator checks   corner, locality, transfer order, prefix summation")
+def actual_vector(shares, pads, recipient, mask):
+    return tuple(x ^ incidence(i, pads) ^ ((i == recipient) & mask)
+                 for i, x in enumerate(shares))
 
 
-def check_recovery():
-    # Same operators, two possible records. In a full 2-by-2 factor the
-    # off-diagonals of the hidden-index Gram matrix are decisive.
-    one = ((1, 0), (0, 1))
-    e = ((1, 0), (0, 0))
-    f = ((0, 0), (0, 1))
-    w = ((0, 0), (1, 0))
-    z = ((1, 0), (0, -1))
-    basis = (e, f, w, transpose(w))
-    u = (one, z)
-    ops = (scale(F(3, 5), one), scale(F(4, 5), z))
-
-    def central_gram(row, tests):
-        return all(mm(g, x) == mm(x, g)
-                   for g in (mm(transpose(a), b) for a, b in product(row, repeat=2))
-                   for x in tests)
-
-    require(all(central_gram([a], basis) for a in ops), "reported unitary label")
-    require(not central_gram(ops, basis), "hidden cross product")
-    require(central_gram(ops, (e, f)), "diagonal tested algebra")
-    require(not central_gram((e,), basis), "projective outcome on factor")
-    for x in basis:
-        undone = add(*(sandwich(a, sandwich(v, x)) for a, v in zip(ops, u)))
-        require(undone == x, "conditional reversal")
-        hidden = add(*(sandwich(a, x) for a in ops))
-        require((hidden == x) == (x in (e, f)), "change of observable algebra")
-    # Row with nontrivial central cross entries. V=(3Z/5,4Z/5) is already
-    # a partial isometry. The formula V diagonal(X) V-adjoint reverses it.
-    row = (scale(F(3, 5), z), scale(F(4, 5), z))
-    require(central_gram(row, basis), "scalar Gram")
-    for x in basis:
-        recovered = add(*(sandwich(transpose(a), x) for a in row))
-        require(add(*(sandwich(a, recovered) for a in row)) == x, "row reversal")
-    print("recovery checks   visible, hidden and central operator products")
+def check_incidence_counts():
+    for m in range(1, 6):
+        edges = list(combinations(range(m), 2))
+        hist = Counter()
+        for data in bits(len(edges)):
+            pads = dict(zip(edges, data))
+            hist[tuple(incidence(i, pads) for i in range(m))] += 1
+        assert len(hist) == 2**(m-1)
+        assert all(parity(z) == 0 and c == 2**((m-1)*(m-2)//2)
+                   for z, c in hist.items())
+        for r in range(m):
+            full = Counter()
+            for z, size in hist.items():
+                for rho in (0, 1):
+                    full[tuple(x ^ ((i == r) & rho) for i, x in enumerate(z))] += size
+            assert len(full) == 2**m and len(set(full.values())) == 1
 
 
-
-def more_operators():
-    # Householder identity with a rational two-dimensional response.
-    one = ((1, 0), (0, 1))
-    for a, b in ((F(3, 5), F(4, 5)), (F(20, 29), F(21, 29)), (F(0), F(1))):
-        u = ((a, -b), (b, a))
-        require(mm(transpose(u), u) == one, "unitary response")
-        clean = ((1,), (0,))
-        refl = ((1, 0), (0, -1))
-        for idx in range(2):
-            accept = ((1-idx, 0), (0, idx))
-            reject = add(one, scale(-1, accept))
-            attempted = mm(u, clean)
-            az = mm(accept, attempted)
-            g = mm(transpose(az), az)[0][0]
-            failure = mm(reject, attempted)
-            out = mm(u, mm(refl, mm(transpose(u), failure)))
-            bz, fz = mm(accept, out), mm(reject, out)
-            require(bz == scale(2*(1-g), az), "second success")
-            require(fz == scale(1-2*g, failure), "second failure")
-            mass = lambda vector: mm(transpose(vector), vector)[0][0]
-            require(g + mass(bz) + mass(fz) == 1, "attempt mass")
-            require((abs(mass(bz)-g) + mass(fz))/2 <= 8*abs(g-F(1, 2)),
-                    "reflection bound")
-    # Orthogonal +/- characters of binary vector spaces give real-valued
-    # witnesses for the sharp d-outcome pinching bound at powers of two.
-    for d in (2, 4, 8):
-        states = []
-        for i in range(d):
-            row = tuple(pow(-1, bin(i & j).count("1")) for j in range(d))
-            p = scale(F(1, d), mm(transpose((row,)), (row,)))
-            require(mm(p, p) == p, "Fourier projection")
-            states.append(p)
-        identity = tuple(tuple(int(i == j) for i in range(d)) for j in range(d))
-        require(add(*states) == identity, "Fourier resolution")
-        diag = scale(F(1, d), identity)
-        for p in states:
-            require(all(p[j][j] == diag[j][j] for j in range(d)), "common pinching")
-            require(sum(mm(p, diag)[j][j] for j in range(d)) == F(1, d),
-                    "sharp recovery")
-    print("stopped reflection and d-outcome pinching passed")
+def extend(i, others, pads, share, zi, rho_here, free):
+    # Implements the report rule using just this share, earlier pads and
+    # the current report's private mask. No other share is an argument.
+    assert others and len(free) == len(others)-1
+    ans = pads.copy()
+    for j, value in zip(others, free):
+        ans[edge(i, j)] = value
+    ans[edge(i, others[-1])] = zi ^ share ^ rho_here ^ incidence(i, ans)
+    return ans
 
 
-def bilinear():
-    # Exact diagonal (classical exterior) special case of the normal-block bound.
-    for width in (1, 2):
-        vec = tuple(bits(width))
-        for mat in bits(width*width):
-            def mv(v):
-                return tuple(parity(mat[j*width+k] & v[k] for k in range(width))
-                             for j in range(width))
-            rank_size = len({mv(v) for v in vec})
-            for out in (1, 2):
-                rs = tuple(product(vec, repeat=out))
-                total = len(rs) * len(vec)
-                collisions = sum(all(parity(a & b for a, b in zip(row, mv(v))) == 0
-                                     for row in r) for r in rs for v in vec)
-                base = F(1, pow(2, out))
-                require(F(collisions, total) == base + (1-base)/rank_size,
-                        "bilinear collision")
-    # Fresh uniform target and selected-column planning (tiny additive group).
-    law = Counter()
-    for v, s, u in product(range(2), range(3), range(8)):
-        selected = (3*s + 1) % 8
-        target = (selected + u) % 8
-        law[target, v, s] += 1
-    require(len(law) == 48 and set(law.values()) == {1}, "uniform plan")
-    print("bilinear collisions and target planning passed")
+def check_output_reports():
+    # All nonempty surviving sets for k=3. Include old corruptions and all
+    # legal subsequent orders through one honest party. Fix mixed pads.
+    vertices = range(3)
+    edges = list(combinations(vertices, 2))
+    for mark in range(1, 8):
+        H = [i for i in vertices if mark >> i & 1]
+        D = [i for i in vertices if i not in H]
+        hidden = list(combinations(H, 2))
+        fixed = {e: (index + mark) & 1 for index, e in enumerate(edges)
+                 if e not in hidden}
+        for shares in bits(3):
+            for r in vertices:
+                for known_rho in ((None,) if r in H else (0, 1)):
+                    real = Counter()
+                    for fresh in bits(len(hidden)):
+                        pads = dict(fixed)
+                        pads.update(zip(hidden, fresh))
+                        for rho in ((0, 1) if r in H else (known_rho,)):
+                            z = actual_vector(shares, pads, r, rho)
+                            assert parity(z) ^ rho == parity(shares)
+                            real[z, tuple(sorted(pads.items())), rho] += 1
+                    for order in permutations(H):
+                        sim = Counter()
+                        for chosen in bits(len(H) - int(r in D)):
+                            z = [None] * 3
+                            for i in D:
+                                z[i] = shares[i] ^ incidence(i, fixed)
+                                if i == r:
+                                    z[i] ^= known_rho
+                            for i, zi in zip(H, chosen):
+                                z[i] = zi
+                            if r in D:
+                                z[H[-1]] = parity(shares) ^ known_rho ^ parity(
+                                    x for x in z if x is not None)
+                            # For the comparison include the inferred mask even
+                            # if it belongs to the last vertex before its optional report.
+                            rho = parity(shares) ^ parity(z)
+                            if r in D:
+                                assert known_rho == rho
+                            count = (len(H)-1)*(len(H)-2)//2
+                            for tape in bits(count):
+                                pos = 0
+                                pads = fixed
+                                for step, i in enumerate(order[:-1]):
+                                    others = order[step+1:]
+                                    n = len(others)-1
+                                    pads = extend(i, others, pads, shares[i], z[i],
+                                                  rho if r == i else 0, tape[pos:pos+n])
+                                    pos += n
+                                assert pos == len(tape)
+                                # Optional last exposure, section 8.6. No free
+                                # neighbor remains and its equation is forced.
+                                last = order[-1]
+                                assert len(pads) == len(edges)
+                                assert z[last] == (shares[last] ^ incidence(last, pads)
+                                                   ^ (rho if last == r else 0))
+                                sim[tuple(z), tuple(sorted(pads.items())), rho] += 1
+                        same_law(real, sim)
 
 
-def hybrid_bounds():
-    # Product distributions against a context which may leave one slot pending.
-    # The mass-zero ideal symbol prevents any finite pointwise likelihood ratio.
-    real = (F(1, 8), F(3, 8), F(1, 2))
-    ideal = (F(0), F(1, 2), F(1, 2))
-    def tv(a, b):
-        return sum(abs(a[t]-b[t]) for t in set(a) | set(b))/2
-    def driven(variants, concurrent):
-        out = Counter()
-        def step(history, mass):
-            if len(history) == 4 or (history and history[-1][1] == 2):
-                out[history] += mass
-                return
-            done = Counter(i for i, _ in history)
-            if not concurrent:
-                i = int(done[0] == 2)
-            elif done[0] == 2 or done[1] == 2:
-                i = int(done[0] == 2)
-            else:
-                i = 0 if not history else history[-1][1] ^ history[-1][0]
-            for value, p in enumerate(variants[i][done[i]]):
-                step(history + ((i, value),), mass*p)
-        step((), F(1))
-        require(sum(out.values()) == 1, "pending leaf mass")
-        return out
-    for concurrent in (False, True):
-        laws = []
-        for i in range(5):
-            v = [ideal]*i + [real]*(4-i)
-            laws.append(driven((v[:2], v[2:]), concurrent))
-        gaps = [tv(a, b) for a, b in zip(laws, laws[1:])]
-        require(max(gaps) <= F(1, 8) and tv(laws[0], laws[-1]) <= sum(gaps),
-                "adaptive additive telescope")
-        require(any(mass > 0 and not laws[-1][event] for event, mass in laws[0].items()),
-                "no ratio witness")
-    # One-query bound for a deterministic query and every deterministic estimator.
-    for choice in (0, 1):
-        for rule in product(tuple(bits(2)), repeat=2):
-            wins = sum(rule[x[choice]] == x for x in bits(2))
-            require(wins <= 2, "two-coalition query test")
-    for x in bits(2):
-        for z in (*tuple(bits(2)), None):
-            misses = sum(z is None or z[c] != x[c] for c in (0, 1))
-            require(int(x != z) <= misses, "pair-to-delivery inequality")
-    for units in (8, 16, 32):
-        best = defaultdict(int)
-        for a in range(units+1):
-            for b in range(units-a+1):
-                for abort in range(units-a-b+1):
-                    mass = a+b+abort
-                    e0, e1 = b+abort, a+abort
-                    require(mass+abort == e0+e1, "abort-sensitive silence")
-                    budget = max(e0, e1)
-                    best[budget] = max(best[budget], mass)
-        require(all(max(best[t] for t in range(i+1)) == min(units, 2*i)
-                    for i in range(units+1)), "sharp silence")
-    print("sequential/concurrent additive hybrids, query and silence bounds passed")
+def check_joint_gate_delivery():
+    # Three-party kernel. Party 0 owns x, party 1 owns y. Compare one real
+    # product and one delivery against the adaptive sampler at every order.
+    # Each experiment records the public transcript and two full reports.
+    edges = list(combinations(range(3), 2))
+
+    def record(header, base, z, pads, rho, r, order):
+        reports = tuple((i, base[i],
+                         tuple(pads[e] for e in edges if i in e),
+                         rho if i == r else None) for i in order[:2])
+        return header, z, reports
+
+    for x, y in bits(2):
+        for r in range(3):
+            for order in permutations(range(3)):
+                real, sim = Counter(), Counter()
+                for rx, ry, p, d, v, e01, e02, e12, rho in bits(9):
+                    t = p ^ (d & v)
+                    A, B = x ^ d, y ^ v
+                    w = (p ^ B*d ^ A*B, t ^ A*v, 0)
+                    pads = dict(zip(edges, (e01, e02, e12)))
+                    z = actual_vector(w, pads, r, rho)
+                    base = ((x, rx, p, d), (y, ry, v, t), ())
+                    head = (x ^ rx, y ^ ry, A, B)
+                    real[record(head, base, z, pads, rho, r, order)] += 1
+                for ex, ey, A, B, first, z0, z1, z2, fresh in bits(9):
+                    z = (z0, z1, z2)
+                    pads, base = {}, {}
+                    p, d, v, t = None, None, None, None
+                    rho = None
+                    for step, i in enumerate(order[:2]):
+                        if i == 0:
+                            d = A ^ x
+                            p = first if t is None else t ^ (d & v)
+                            w = p ^ B*d ^ A*B
+                            base[i] = (x, x ^ ex, p, d)
+                        elif i == 1:
+                            v = B ^ y
+                            t = first if p is None else p ^ (v & d)
+                            w = t ^ A*v
+                            base[i] = (y, y ^ ey, v, t)
+                        else:
+                            w = 0
+                            base[i] = ()
+                        if i == r:
+                            rho = parity(z) ^ (x & y)
+                        pads = extend(i, order[step+1:], pads, w, z[i],
+                                      rho if i == r else 0, (fresh,) if step == 0 else ())
+                    head = (ex, ey, A, B)
+                    sim[record(head, base, z, pads, rho, r, order)] += 1
+                assert real == sim
+                # Project to a history-dependent second corruption and stop.
+                def select(hist):
+                    return Counter({key: mass for key, mass in hist.items()
+                                    if key[1][0] == (key[2][0][2][0] ^ key[0][2])})
+                assert select(real) == select(sim)
 
 
-def setup_triggers():
-    # The only external trigger belongs to T. Times 0,1 precede the window,
-    # 2 opens it, 3 is T's honest trigger, 4 sends b0, 5 encrypts, 6 closes.
-    # Each loss is processed immediately before that indexed action.
-    # 7 means after close, 8 never. Other-party loss may interrupt a window.
-    counts = Counter()
-    for s_loss, t_loss, outside_loss in product(range(9), repeat=3):
-        if sum(loss < 8 for loss in (s_loss, t_loss, outside_loss)) > 2:
-            continue
-        for fake in product((False, True), repeat=3):
-            reg = None
-            samples = 0
-            affected = False
-            use = None
-            for now in range(7):
-                if now >= 2 and now in (s_loss, t_loss, outside_loss):
-                    affected = True
-                honest_t = now < t_loss
-                honest_s = now < s_loss
-                request = (honest_t and now == 3) or (
-                    not honest_t and now in (0, 3, 5) and fake[(0, 3, 5).index(now)])
-                saved = reg
-                if request and reg is None:
-                    samples += 1
-                    if not honest_t and honest_s:
-                        reg = "relation"
-                    elif honest_t and not honest_s:
-                        require(now == 3, "early computational comparison")
-                        reg = "two secrets"
+def check_preoutput_exposure():
+    # Initial exposure before any output message. The second exposure is
+    # chosen as a function of the first report and a public output prefix.
+    edges = list(combinations(range(3), 2))
+    for shares in bits(3):
+        for r, early in product(range(3), repeat=2):
+            peers = [j for j in range(3) if j != early]
+            def record(z, pads, rho):
+                row = tuple(pads[edge(early, j)] for j in peers)
+                second = peers[row[0] ^ z[0]]
+                other = tuple(pads[e] for e in edges if second in e)
+                return (row, rho if early == r else None, z, second, other,
+                        rho if second == r else None)
+
+            real, sim = Counter(), Counter()
+            for tape in bits(4):
+                pads, mask = dict(zip(edges, tape)), tape[-1]
+                z = actual_vector(shares, pads, r, mask)
+                real[record(z, pads, mask)] += 1
+                # Reveal both incident pads before preparing any vector.
+                t0, t1, bit, free = tape
+                old = {edge(early, j): x for j, x in zip(peers, (t0, t1))}
+                vec = [None]*3
+                vec[early] = shares[early] ^ t0 ^ t1
+                if r == early:
+                    mask = bit
+                    vec[early] ^= mask
+                    vec[peers[0]] = free
+                    vec[peers[1]] = parity(shares) ^ mask ^ vec[early] ^ free
+                else:
+                    mask = None
+                    vec[peers[0]], vec[peers[1]] = bit, free
+                second = peers[t0 ^ vec[0]]
+                if second == r:
+                    mask = parity(shares) ^ parity(vec)
+                left = [j for j in peers if j != second]
+                full = extend(second, left, old, shares[second], vec[second],
+                              mask if second == r else 0, ())
+                sim[record(tuple(vec), full, mask)] += 1
+            assert real == sim
+
+
+def check_dependent_gates():
+    # The second reversed term takes a share of the first as its own input.
+    # Compare both first-exposure choices after every possible mask prefix.
+    for x, y in bits(2):
+        full = Counter()
+        for p, d, v, q, e, w in bits(6):
+            t, u = p ^ d*v, q ^ e*w
+            A, B = x ^ d, y ^ v
+            left, right = p ^ B*d ^ A*B, t ^ A*v
+            C, D = right ^ e, left ^ w
+            assert (q ^ D*e ^ C*D ^ u ^ C*w) == (right & left)
+            full[(A, B, C, D), (p, d, w, u), (v, t, q, e)] += 1
+        for cut in range(5):
+            prefix = Counter()
+            for (public, side0, side1), amount in full.items():
+                prefix[public[:cut], side0, side1] += amount
+            for first in (0, 1):
+                sim = Counter()
+                for pub in bits(cut):
+                    for tape in bits(6-cut):
+                        free = iter(tape)
+                        if first == 0:
+                            p = next(free)
+                            d = pub[0] ^ x if cut >= 1 else next(free)
+                            w = (pub[3] ^ p ^ pub[1]*d ^ pub[0]*pub[1]
+                                 if cut == 4 else next(free))
+                            u = next(free)
+                            v = pub[1] ^ y if cut >= 2 else next(free)
+                            t = p ^ d*v
+                            e = pub[2] ^ t ^ pub[0]*v if cut >= 3 else next(free)
+                            q = u ^ e*w
+                        else:
+                            t = next(free)
+                            v = pub[1] ^ y if cut >= 2 else next(free)
+                            e = pub[2] ^ t ^ pub[0]*v if cut >= 3 else next(free)
+                            q = next(free)
+                            d = pub[0] ^ x if cut >= 1 else next(free)
+                            p = t ^ d*v
+                            w = (pub[3] ^ p ^ pub[1]*d ^ pub[0]*pub[1]
+                                 if cut == 4 else next(free))
+                            u = q ^ e*w
+                        assert next(free, None) is None
+                        sim[pub, (p, d, w, u), (v, t, q, e)] += 1
+                assert prefix == sim
+
+
+def check_interrupted_proof():
+    # Two split pairs per variable for two variables. Use the first pair for
+    # a claim and leave the second pair unspent. Keep both sides' offsets.
+    for x, y, challenge in bits(3):
+        cells = (x, y, x, y)
+        for splits in bits(4):
+            right = tuple(r ^ c for r, c in zip(splits, cells))
+            before = (splits, right)
+            for free in bits(2):
+                moved = (splits[0] ^ challenge, splits[1] ^ challenge) + free
+                other = tuple(r ^ c ^ 1 for r, c in zip(moved, cells))
+                after = (moved, other)
+                assert before[challenge][:2] == after[challenge][:2]
+                for old, new in zip(before, after):
+                    assert parity(old[:2]) == parity(new[:2])
+                    # Exhaust both arbitrary old choices and both tags of
+                    # every possible effective sender pair, one slot at a time.
+                    for previous, following in zip(old, new):
+                        for v, p, d in bits(3):
+                            offset = previous ^ v
+                            new_v = offset ^ following
+                            entries = tuple(p ^ (d & (offset ^ j)) for j in (0, 1))
+                            for xi in (0, 1):
+                                old_tag, new_tag = p ^ (d & v) ^ xi, p ^ (d & new_v) ^ xi
+                                assert entries[previous] ^ old_tag == xi
+                                assert entries[following] ^ new_tag == xi
+                                if previous == following:
+                                    assert old_tag == new_tag
+                            assert new_v ^ following == offset
+
+
+def kron(a, b):
+    return [[x * y for x in row for y in r] for row in a for r in b]
+
+
+def check_magic_square():
+    x = [[0, 1], [1, 0]]
+    z = [[1, 0], [0, -1]]
+    xz = matmul(x, z)
+    row = [[kron(x, eye(2)), kron(eye(2), x), kron(x, x)],
+           [kron(eye(2), z), kron(z, eye(2)), kron(z, z)],
+           [kron(x, z), kron(z, x), scale(-1, kron(xz, xz))]]
+    for line, sign in zip(row + transpose(row), (1, 1, 1, 1, 1, -1)):
+        out = eye(4)
+        for a in line:
+            assert transpose(a) == a and matmul(a, a) == eye(4)
+            for b in line:
+                assert matmul(a, b) == matmul(b, a)
+            out = matmul(out, a)
+        assert out == scale(sign, eye(4))
+    # For every ordered triple of questions, maximize compatibility over
+    # the full list of three legal column answers, allowing repeats.
+    legal = [[w for w in bits(3) if parity(w) == p] for p in (0, 1)]
+    probs = []
+    for ys in product(range(3), repeat=3):
+        best = 0
+        for cols in product(*(legal[int(y == 2)] for y in ys)):
+            allowed = sum(any(all(a[y] == b[i] for b, y in zip(cols, ys))
+                              for a in legal[0]) for i in range(3))
+            best = max(best, allowed)
+        assert best == 3 - (len(set(ys)) == 3)
+        probs.append(F(best, 3))
+    assert sum(probs)/27 == F(25, 27)
+    for line in legal:
+        for a, b in permutations(line, 2):
+            assert sum(x == y for x, y in zip(a, b)) == 1
+    assert F(25, 27)**16 < F(1, 2)
+    assert F(1, 48) - F(1, 128) > F(1, 4096)
+    assert F(14+2, 4096) == F(1, 256)
+
+
+def check_standard_form_moments():
+    # K(X,X) = tr(S X S X*) / tr(S^2) on a finite standard form.
+    # Noncommuting second-site effects, products in both orders.
+    def add(ms):
+        return [[sum(c) for c in zip(*r)] for r in zip(*ms)]
+
+    def tr(a):
+        return sum(row[i] for i, row in enumerate(a))
+
+    def proj(a, b):
+        return scale(F(1, a*a+b*b), [[a*a, a*b], [a*b, b*b]])
+
+    def pair(a, b):
+        e = proj(a, b)
+        return e, matrix_diff(eye(2), e)
+
+    # Positive definite S with non-product eigenvectors.
+    S = [[3, 0, 0, 1], [0, 2, 0, 0], [0, 0, 2, 0], [1, 0, 0, 3]]
+    S2 = matmul(S, S)
+
+    def kval(op):
+        u = matmul(S, op)
+        return F(tr(matmul(u, matmul(S, transpose(op)))), tr(S2))
+
+    def bound(op):
+        h = add([matmul(op, transpose(op)), matmul(transpose(op), op)])
+        return F(tr(matmul(S2, h)), 2*tr(S2))
+
+    P = [kron(z, eye(2)) for z in pair(3, 4)]
+    Q = [[kron(eye(2), z) for z in pair(a, b)]
+         for a, b in ((1, 0), (1, 1), (3, 4))]
+    assert matmul(Q[0][0], Q[1][0]) != matmul(Q[1][0], Q[0][0])
+    diagonal = sum(kval(matmul(p, q[i])) for i, p in enumerate(P) for q in Q)/3
+    cube = F(0)
+    for ys in product(range(3), repeat=3):
+        weight = 0
+        for bs in bits(3):
+            op = eye(4)
+            for y, b in zip(ys, bs):
+                op = matmul(op, Q[y][b])
+            vals = [kval(matmul(p, op)) for p in P]
+            assert min(vals) >= 0 and sum(vals) <= bound(op)
+            weight += bound(op)
+            if len(set(bs)) == 1:
+                cube += vals[bs[0]]/27
+        assert weight == 1
+    assert 0 < diagonal**3 <= cube <= 1
+
+
+def check_pad_sizes():
+    for k, lam, B in product((3, 5, 14), (1, 2, 32, 256), (1, 7, 10303)):
+        E = k*(k-1)//2
+        security = lam
+        lam += 2*k+4
+        assert 4*3**k <= 2**(lam-security)
+        r = B + 2*lam + 6
+        j0 = E * (8*lam + 32)
+        s = 32768 * (2*r + E*(B+1) + j0 + B + 2*lam + 10)
+        n = s*s
+        j1 = E*(B+1)*s
+        assert 1 <= r <= s and n % 8192 == 0
+        assert 2*s*r + j0 + j1 + 1 - n//8192 <= -r
+        assert -2 + B + 1 - r <= -2*lam
+    # Exhaust the 2 by 2 rank counts used for the two independent images.
+    hist = Counter()
+    for a, b, c, d in bits(4):
+        rank = int(a | b | c | d) + int((a*d) ^ (b*c))
+        hist[rank] += 1
+        null = sum(((a*x ^ b*y) | (c*x ^ d*y)) == 0 for x, y in bits(2))
+        assert null == 2**(2-rank)
+    assert hist == {0: 1, 1: 9, 2: 6}
+
+
+# Small fields with the low-order bit as the projection onto coefficient 1.
+def gf_mul(a, b, poly):
+    order = 1 << (poly.bit_length()-1)
+    out = 0
+    while b:
+        if b & 1:
+            out ^= a
+        b >>= 1
+        a <<= 1
+        if a & order:
+            a ^= poly
+    return out
+
+
+def field_sharings(k, poly):
+    q = 1 << (poly.bit_length()-1)
+    degree = (k-1)//2
+    pos = range(1, k+1)
+    assert k < q
+    mul = lambda a, b: gf_mul(a, b, poly)
+    weights = []
+    for i in pos:
+        top = bot = 1
+        for j in pos:
+            if j != i:
+                top = mul(top, j)
+                bot = mul(bot, i ^ j)
+        weights.append(next(w for w in range(q) if mul(bot, w) == top))
+
+    def eval_share(secret, coeff, i):
+        ans = 0
+        for a in reversed((secret,) + coeff):
+            ans = mul(ans, i) ^ a
+        return ans
+
+    def local(i, d, v):
+        return mul(weights[i], mul(d, v)) & 1
+
+    share = [(secret, tuple(eval_share(secret, coeff, i) for i in pos))
+             for secret in (0, 1) for coeff in product(range(q), repeat=degree)]
+    return share, local
+
+
+def check_threshold_sharing():
+    for k, poly in ((3, 7), (4, 11), (5, 11)):
+        share, local = field_sharings(k, poly)
+        t = (k-1)//2
+        for count in range(t+2):
+            for C in combinations(range(k), count):
+                views = [Counter(tuple(u[i] for i in C) for z, u in share if z == b)
+                         for b in (0, 1)]
+                if count <= t:
+                    assert views[0] == views[1]
+                    assert len(set(views[0].values())) == 1
+                else:
+                    assert views[0].keys().isdisjoint(views[1])
+        for (d, D), (v, V) in product(share, repeat=2):
+            assert parity(local(i, D[i], V[i]) for i in range(k)) == d*v
+
+
+def check_q2_lists():
+    # Every nonempty antichain of proper subsets on three and four sites.
+    for k in (3, 4):
+        universe = (1 << k)-1
+        counts = Counter()
+        for size in range(1, comb(k, k//2)+1):
+            for maximal in combinations(range(universe), size):
+                if any((a | b) in (a, b) for a, b in combinations(maximal, 2)):
+                    continue
+                family = [c for c in range(universe)
+                          if any((c | a) == a for a in maximal)]
+                q2 = all((a | b) != universe for a, b in product(maximal, repeat=2))
+                counts[q2] += 1
+                assert q2 == all((universe ^ a) not in family for a in family)
+                if not q2:
+                    continue
+                holders = [universe ^ a for a in maximal]
+                for C in family:
+                    view = [i for i, h in enumerate(holders) if h & C]
+                    assert len(view) < size
+                    a = [Counter(tuple(u[i] for i in view)
+                                 for u in bits(size) if parity(u) == z) for z in (0, 1)]
+                    assert a[0] == a[1]
+                jobs = [[] for _ in range(k)]
+                for i, left in enumerate(holders):
+                    for j, right in enumerate(holders):
+                        where = next(h for h in range(k) if (left & right) >> h & 1)
+                        jobs[where].append((i, j))
+                for D, V in product(bits(size), repeat=2):
+                    out = [parity(D[i]*V[j] for i, j in job) for job in jobs]
+                    assert parity(out) == parity(D)*parity(V)
+        assert counts[True] and counts[False]
+    for k in range(3, 60):
+        for t in range(k):
+            assert (2*t < k) == (t <= (k-1)//2)
+
+
+def differences(d, v, n):
+    delta = tuple(bit ^ d[i - i % n] for i, bit in enumerate(d))
+    gamma = tuple(bit ^ v[i % n] for i, bit in enumerate(v))
+    return delta, gamma
+
+
+def combine_s(p, d, delta, gamma, n):
+    return parity(p) ^ dot(gamma, d) ^ dot(delta, gamma), parity(d[::n])
+
+
+def combine_t(t, v, delta, n):
+    return parity(v[:n]), parity(t) ^ dot(delta, v)
+
+
+def check_grid_fibers():
+    # Four free triples and either error at the top left. Also fix the
+    # entire corner, including its private fields, in the second histogram.
+    for xi in (0, 1):
+        unrestricted, corner = defaultdict(Counter), defaultdict(Counter)
+        for data in bits(12):
+            p, d, v = data[:4], data[4:8], data[8:]
+            t = tuple(p[i] ^ d[i]*v[i] ^ (xi & (i == 0)) for i in range(4))
+            delta, gamma = differences(d, v, 2)
+            a, b = combine_s(p, d, delta, gamma, 2)
+            c, w = combine_t(t, v, delta, 2)
+            assert a ^ w == b*c ^ xi
+            unrestricted[delta, gamma][a, b, c] += 1
+            corner[delta, gamma, p[0], d[0], v[0], t[0]][a, b, c] += 1
+        assert len(unrestricted) == 16 and len(corner) == 128
+        for hist in (unrestricted, corner):
+            for dist in hist.values():
+                assert set(dist) == set(bits(3))
+                assert len(set(dist.values())) == 1
+    # In either orientation, a later loss yields the shifted mixed table.
+    for xi, j, w in bits(3):
+        pairs = [(w ^ xi ^ j*d, d, j, w) for d in (0, 1)]
+        other = [(w, j, v, w ^ xi ^ j*v) for v in (0, 1)]
+        for p, d, v, t in pairs + other:
+            assert p ^ t ^ d*v == xi
+
+
+def check_clean_pivots():
+    # All adversarial message vectors and all slope coefficients in a
+    # surviving row or column. A transcript-dependent reply selects a subset.
+    for n in (2, 3):
+        size = n*n
+        damaged = [loss for count in range(n) for loss in combinations(range(size), count)]
+        pivots = set()
+        for lost in damaged:
+            left = {i//n for i in lost}
+            right = {i % n for i in lost}
+            rows = set(range(n)) - left
+            cols = set(range(n)) - right
+            assert rows and cols
+            pivots.update((0, i) for i in rows)
+            pivots.update((1, i) for i in cols)
+        assert len(pivots) == 2*n
+        for side, pos in sorted(pivots):
+            clean = [pos*n+j if side == 0 else pos+j*n for j in range(n)]
+            for coefficients in bits(n):
+                for wire in bits(size-n):
+                    if side == 0:
+                        reply = (0,)*n + wire
                     else:
-                        reg = "uniform"
-                if saved is not None:
-                    require(saved == reg, "register overwritten")
-                if now == 5:
-                    use = reg
-            require(samples <= 1, "duplicate public draw")
-            if affected:
-                counts["interrupted"] += 1
-            elif s_loss > 6 and t_loss > 6:
-                require(use == "uniform", "honest trigger")
-                counts["honest"] += 1
-            elif t_loss > 6:
-                require(use == "two secrets", "missing honest-T generator")
-                counts["honest T"] += 1
-            elif s_loss > 6:
-                require(use in ("relation", None), "missing honest-S generator")
-                counts["pending" if use is None else "honest S"] += 1
-    require(len(counts) == 5, "incomplete trigger coverage")
-    print("single-trigger role paths", dict(counts))
+                        reply = tuple(0 if i % n == 0 else wire[i - (i//n + 1)]
+                                      for i in range(size))
+                    hist = defaultdict(Counter)
+                    for fair in bits(n):
+                        z = [i % 2 for i in range(size)]
+                        val = [(i//n) % 2 for i in range(size)]
+                        for idx, coord, coeff in zip(clean, fair, coefficients):
+                            z[idx] = coord
+                            val[idx] ^= coord*coeff
+                        D, G = differences(z, z, n)
+                        if side == 0:
+                            out, base = combine_s(val, z, D, reply, n)
+                            hist[D][base, out] += 1
+                        else:
+                            base, out = combine_t(val, z, reply, n)
+                            hist[G][base, out] += 1
+                    assert len(hist) == 2**(n-1)
+                    for dist in hist.values():
+                        assert len(dist) == 2 and set(dist.values()) == {1}
+                        assert {u for u, x in dist} == {0, 1}
 
 
-def packet_windows():
-    checked = 0
+def check_shifted_lookups():
+    for x, xi in bits(2):
+        actual, expected = Counter(), Counter()
+        for p, d, v in bits(3):
+            e = v ^ x
+            tags = (p ^ d*e, p ^ d*(1-e))
+            received = p ^ d*v ^ xi
+            assert tags[x] ^ received == xi
+            actual[e, tags, received] += 1
+            expected[p, (d, v), (d, v)[x] ^ xi] += 1
+        assert actual == expected
+    for v, t, xi, offset in bits(4):
+        implied = v ^ offset
+        entries = []
+        for d in (0, 1):
+            p = t ^ xi ^ d*v
+            table = [p ^ d*(j ^ offset) for j in range(2)]
+            assert table[implied] == t ^ xi
+            entries.append(table[1-implied])
+        assert sorted(entries) == [0, 1]
+    # Compare defect designations for both surviving owners and all
+    # declarations, including the case of a fully honest but offset raw pair.
+    for first, second, xi, new_first, new_second in bits(5):
+        s_expected = (first ^ xi, second)
+        t_expected = (first, second ^ xi)
+        at_T = [(first ^ xi ^ second*v) ^ new_first ^ new_second*v for v in range(2)]
+        at_S = [(second ^ xi ^ first*d) ^ new_second ^ new_first*d for d in range(2)]
+        assert bool(sum(at_T)) == (s_expected != (new_first, new_second))
+        assert bool(sum(at_S)) == (t_expected != (new_first, new_second))
+    # Wrong equations cannot hide in a passing block with a correct anchor
+    # or other correct entry, regardless of which was checked first.
+    for n in range(2, 8):
+        for errors in bits(n):
+            comparison_pass = all(err == errors[0] for err in errors[1:])
+            if comparison_pass and sum(errors) < n:
+                assert sum(errors) == 0
+
+
+def check_resource_counts():
+    for k, lam in product(range(3, 10), (1, 2, 8, 32)):
+        E = k*(k-1)//2
+        s = lam + 1
+        n = s**3
+        d = k*lam
+        assert 4*s*s*(s-1) + 2*s*(s-1) <= 5*n
+        for a, o, inp in ((0, 0, 0), (2, 0, 5), (1, 5, 0), (0, 1, 0)):
+            cross = k*(k-1)*a + E*o
+            loc = k*a
+            r = inp + o + (3+3*d)*loc + (4*n*(4+k)+6)*cross
+            f = k*o + (3*d+2)*loc + (4*n*k+21*n+12)*cross
+            fall = (k-1)*(f+d*r)
+            trials = 16*lam
+            P = 8*trials*(fall+1)
+            assert trials*fall*8 < P
+            tables = 2*P*(k-1)*(1+d)*r
+            Q = 4*n*cross + 3*lam*tables
+            assert Q >= inp and Q >= o
+            assert (Q == 0) == (a == o == inp == 0)
+            qtotal = k*(k-1)*Q
+            capacity = max(1, 2*k*(k.bit_length()+1)*qtotal)
+            assert capacity >= 1 and capacity >= 2*k*(k.bit_length()+1)*Q
+
+
+def set_bits(x):
+    while x:
+        b = x & -x
+        yield b
+        x ^= b
+
+
+def check_receipts():
+    """One order-free phase through the first enabled next actions (three sites).
+
+    Data posts and their deliveries, receipt posts and their deliveries, turn,
+    lock and loss are separate. Freeze old posts on loss. Quotient repeated
+    frames, dead inboxes and payloads of the same origin. Never infer a loss
+    from missing packets. Explore enabled next turns without forcing them.
+    """
+    n = 3
+    all_live = (1 << n)-1
+    tx = [0]*n
+    rx = [0]*n
+    for z, (i, j) in enumerate(permutations(range(n), 2)):
+        tx[i] |= 1 << z
+        rx[j] |= 1 << z
+    masks = {}
+    for live in range(1, all_live+1):
+        people = [(i, 1 << i) for i in range(n) if live >> i & 1]
+        receive = sum(rx[i] for i, _ in people)
+        faulty = sum(tx[i] for i in range(n) if not live >> i & 1)
+        masks[live] = people, receive, faulty
+    root = (all_live, 0, 0, 0, 0, 0, 0, 0)
+    todo, seen = [root], {root}
+    cuts = races = late_unposted = good_end = mixed = early_ack = 0
+    while todo:
+        live, turns, sent, inbox, false, locks, rcpt, ack = todo.pop()
+        people, receive, faulty = masks[live]
+        assert not false & ~faulty and not false & ~inbox
+        assert not (inbox & ~false & ~sent)
+        assert not (ack & ~faulty & ~rcpt)
+        assert not locks & ~turns
+        assert not (inbox | ack) & ~receive
+        nxt = []
+        enabled = 0
+        for i, u in people:
+            if not turns & u:
+                nxt.append((live, turns | u, sent, inbox, false, locks, rcpt, ack))
+            elif not locks & u:
+                for b in set_bits(tx[i] & ~sent):
+                    nxt.append((live, turns, sent | b, inbox, false, locks, rcpt, ack))
+                if not (tx[i] & ~sent or rx[i] & ~inbox):
+                    nxt.append((live, turns, sent, inbox, false, locks | u, rcpt, ack))
+            else:
+                assert not (tx[i] & ~sent or rx[i] & ~inbox)
+                for b in set_bits(tx[i] & ~rcpt):
+                    nxt.append((live, turns, sent, inbox, false, locks, rcpt | b, ack))
+                if not (tx[i] & ~rcpt or rx[i] & ~ack):
+                    enabled += 1
+                    cuts += 1
+                    # Every live inbox can be installed now, including payloads
+                    # from earlier honest outboxes that lost a delivery race.
+                    assert locks & live == live and inbox == receive
+                    assert not (receive & ~faulty & ~sent)
+                    mixed += int(any((z & false) and (z & receive & ~false)
+                                     for z in tx))
+            if len(people) > 1:
+                late_unposted += int(bool(turns & u) and not (tx[i] & sent))
+                nxt.append((live ^ u, turns, sent, inbox & ~rx[i], false & ~rx[i],
+                            locks, rcpt, ack & ~rx[i]))
+        for b in set_bits(sent & receive & ~inbox):
+            nxt.append((live, turns, sent, inbox | b, false, locks, rcpt, ack))
+        for b in set_bits(faulty & receive & ~inbox):
+            races += int(bool(sent & b))
+            nxt.append((live, turns, sent, inbox | b, false | b, locks, rcpt, ack))
+        for b in set_bits((rcpt | faulty) & receive & ~ack):
+            early_ack += int(not turns)
+            nxt.append((live, turns, sent, inbox, false, locks, rcpt, ack | b))
+        # No all-honest deadlock after ignoring takeover edges.
+        if live == all_live and not any(s[0] == live for s in nxt):
+            assert enabled == n
+            good_end += 1
+        for s in nxt:
+            if s not in seen:
+                seen.add(s)
+                todo.append(s)
+    assert good_end == 1 and min(cuts, races, mixed, early_ack, late_unposted) > 0
+    print("receipt states", len(seen), "eligible next turns", cuts,
+          "late losses before own dispatch", late_unposted, "delivery races", races)
+
+
+def check_retirement_orders():
+    # Independently enumerate all legal turn/loss orders for five sites.
+    # Stopping after the last undecided site gives the K partition. Also
+    # record the first post-H takeover while some honest H is still pending.
+    k = 5
+    full = (1 << k)-1
+    todo = [(full, 0, 0)]
+    seen = set(todo)
+    final = set()
+    between = False
+    while todo:
+        wait, early, late = todo.pop()
+        done = full ^ (early | late | wait)
+        assert sum((wait, early, late, done)) == full
+        if not wait:
+            final.add((early, late, done))
+        if early == 24 and late == 3 and wait == 4:
+            between = True
+        nxt = [(wait ^ i, early, late) for i in set_bits(wait)]
+        if (wait | done) & ((wait | done)-1):
+            if bin(early).count("1") < 2:
+                nxt += [(wait ^ i, early | i, late) for i in set_bits(wait)]
+            nxt += [(wait, early, late | i) for i in set_bits(done)]
+        for s in nxt:
+            if s not in seen:
+                seen.add(s)
+                todo.append(s)
+    expected = set()
+    for colors in product(range(3), repeat=k):
+        if colors.count(0) <= 2 and 2 in colors:
+            expected.add(tuple(sum(1 << i for i, c in enumerate(colors) if c == a)
+                               for a in range(3)))
+    assert between and final == expected
+    print("personal retirement states", len(seen), "reachable stock partitions", len(final))
+
+
+def check_retired_helpers():
+    """k=3 over GF(4). S,T survive. Third helper can be a late loss.
+
+    Exhaust all difference vectors and both independent sharings. For fixed
+    differences the consumed address fields are determined. For each fixed
+    honest outbox c and three r bits there is exactly one s vector. Count
+    the fibers including a changed first winner at the departed helper.
+    """
+    share, local = field_sharings(3, 7)
+    vec = list(product(range(4), repeat=3))
+    xs = range(3)
+    bilinear = {(a, b): parity(local(i, a[i], b[i]) for i in xs)
+                for a in vec for b in vec}
+    # Invert the local masked return for all inputs, masks and wire bits.
+    for i, a, b, r, c in product(xs, range(4), range(4), range(2), range(2)):
+        out = [s for s in range(2) if r ^ s ^ local(i, a, b) == c]
+        assert out == [r ^ c ^ local(i, a, b)]
+    assert Counter(parity(x) for x in bits(3)) == {0: 4, 1: 4}
+    checks = 0
+    for alpha, beta in product(vec, repeat=2):
+        hist = Counter()
+        for d, D in share:
+            X = tuple(a ^ b for a, b in zip(D, alpha))
+            for v, V in share:
+                Y = tuple(a ^ b for a, b in zip(V, beta))
+                for R, delta in bits(2):
+                    # R is XOR r_i. The parity of c cancels, so retain just
+                    # the public difference of sent and installed c at i=2.
+                    p = R ^ bilinear[D, beta]
+                    t = R ^ bilinear[X, Y] ^ delta ^ bilinear[alpha, Y]
+                    assert p ^ t == d*v ^ delta
+                    hist[delta, p, d, v] += 4
+                    checks += 1
+        assert len(hist) == 16 and set(hist.values()) == {64}
+    # One *early* third helper. Fix its entire incident data, including
+    # incompatible addresses at the owners, plus arbitrary installed c.
+    # The first two helpers use independent honest addresses and self fields.
+    early = 0
+    for X2, Y2 in product(range(4), repeat=2):
+        for choices in bits(3):
+            r2, s2, delivered = choices
+            xi = r2 ^ s2 ^ delivered ^ local(2, X2, Y2)
+            classes = defaultdict(Counter)
+            for (d, D), (v, V) in product(share, repeat=2):
+                # Public differences on the private helper edges are fixed
+                # arbitrarily. Those of the lost helper enter the view.
+                a = (1, 3, D[2] ^ X2)
+                b = (0, 2, V[2] ^ Y2)
+                X = tuple(x ^ y for x, y in zip(D, a))
+                Y = tuple(x ^ y for x, y in zip(V, b))
+                for rr in bits(2):
+                    target = (0, 1)
+                    ss = [rr[i] ^ target[i] ^ local(i, X[i], Y[i]) for i in (0, 1)]
+                    p = r2 ^ parity(rr) ^ bilinear[D, b]
+                    t = s2 ^ delivered ^ parity(ss) ^ parity(target) ^ bilinear[a, Y]
+                    assert p ^ t ^ d*v == xi
+                    classes[a[2], b[2]][p, d, v] += 1
+                    early += 1
+            assert len(classes) == 16
+            assert all(dist == Counter({row: 2 for row in bits(3)})
+                       for dist in classes.values())
+    print("two-owner record cases", checks, "early helper cases", early)
+
+
+def check_mixed_laws():
+    """Directly sample independent helper coordinates, without solving the
+    correction equation for a preferred secret. Condition on original public
+    c and differences plus all fields of a lost opposite owner. The opposite
+    owner may itself have retired as a helper (including a self address).
+    """
+    share, loc = field_sharings(3, 7)
+    classes = cases = visible = nontrivial = 0
+    witnessed = set()
+    for who in (0, 1):  # surviving S or T
+        peer = 1-who
+        for early in (None, peer, 2):
+            G = [i for i in range(3) if i != early]
+            for pattern in range(4):
+                other = tuple((pattern + 3*i) % 4 for i in range(3))
+                fixed = tuple((pattern >> (i % 2)) & 1 for i in range(3))
+                views = defaultdict(Counter)
+                for z, Z in share:
+                    for vals in product(range(8), repeat=len(G)):
+                        fields = [pattern]*3
+                        own = [pattern & 1]*3
+                        for i, x in zip(G, vals):
+                            fields[i], own[i] = x >> 1, x & 1
+                        public = tuple(Z[i] ^ fields[i] for i in range(3))
+                        c = [0]*3
+                        for i in G:
+                            x, y = ((fields[i], other[i]) if who == 0
+                                    else (other[i], fields[i]))
+                            c[i] = own[i] ^ fixed[i] ^ loc(i, x, y)
+                        # A transcript-dependent opposite message, exposure
+                        # and reissue. The original outbox remains public.
+                        beta = tuple((other[i] ^ public[(i+1) % 3] ^ c[i])
+                                     for i in range(3))
+                        installed = list(c)
+                        installed[peer] ^= (public[2] & 1) ^ c[who]
+                        installed[2] ^= (public[1] >> 1)
+                        if who == 0:
+                            out = parity(own) ^ parity(loc(i, Z[i], beta[i])
+                                                       for i in range(3))
+                        else:
+                            out = parity(own) ^ parity(installed) ^ parity(
+                                loc(i, beta[i], fields[i]) for i in range(3))
+                        # If nobody was early there is one *unseen* field
+                        # coefficient. Refine by this kernel label as in 4.2.
+                        # It is not a field of any real handover report.
+                        kernel = Z[0] ^ z if early is None else None
+                        key = public, tuple(c), tuple(installed), beta, kernel
+                        views[key][z, out] += 1
+                        cases += 1
+                observed, regenerated = defaultdict(Counter), defaultdict(Counter)
+                for key, dist in views.items():
+                    assert len(dist) == 2 and len(set(dist.values())) == 1
+                    (z0, w), (z1, x) = sorted(dist)
+                    assert z0 == 0 and z1 == 1
+                    j = x ^ w
+                    assert all(out == w ^ j*z for z, out in dist)
+                    witnessed.add((who, early, j))
+                    classes += 1
+                    observed[key[:-1]].update(dist)
+                    for zz in (0, 1):
+                        regenerated[key[:-1]][zz, w ^ j*zz] += F(sum(dist.values()), 2)
+                # Discard the auxiliary label. The public conditional law
+                # is allowed to mix distinct affine functions.
+                assert observed == regenerated
+                for counts in observed.values():
+                    nontrivial += int(len(counts) > 2)
+                    mass = Counter()
+                    for (z, out), count in counts.items():
+                        mass[z] += count
+                    assert mass[0] == mass[1] > 0
+                    visible += 1
+    assert len(witnessed) == 12 and nontrivial > 0
+    print("projected views", visible, "nontrivial mixtures", nontrivial)
+    print("mixed owner assignments", cases, "refined fibers", classes)
+
+
+def check_joint_handover():
+    """Party 2 is early. One of S,T retires and leaves before posting,
+    selected by the public first fields. Enumerate raw local address coins
+    including the opposite owner's live fields. Compare two equal-weight
+    outcome measures before and after refreshing only the surviving record.
+    """
+    share, f = field_sharings(3, 7)
+    # Each side fixes its owner's address to the missing helper.
+    rows = []
+    for z, D in share:
+        for a, b, r, s in product(range(4), range(4), range(2), range(2)):
+            X = (a, b, 2)
+            h = (r, s, 1)
+            A = tuple(x ^ y for x, y in zip(D, X))
+            rows.append((z, D, X, h, A))
+    bins = defaultdict(Counter)
+    for (d, D, X, r, A), (v, V, Y, s, B) in product(rows, repeat=2):
+        c = tuple(r[i] ^ s[i] ^ f(i, X[i], Y[i]) for i in (0, 1))
+        left = (A[0] ^ B[2] ^ c[0]) & 1  # 1 if T leaves
+        # Freeze a larger view than is returned, but exclude helper copies
+        # belonging to the other owner, which vanished at retirement.
+        if left:
+            view = (v, V, Y, s)
+            installed = (B[0] ^ c[0], B[1] ^ 3, B[2])
+            out = parity(r) ^ parity(f(i, D[i], installed[i]) for i in range(3))
+            z = d
+        else:
+            view = (d, D, X, r)
+            installed = (A[0], A[1] ^ c[1], A[2] ^ 1)
+            out = parity(s) ^ c[0] ^ c[1] ^ 1 ^ parity(
+                f(i, installed[i], Y[i]) for i in range(3))
+            z = v
+        bins[A, B, c, left, view][z, out] += 1
+    assert {key[3] for key in bins} == {0, 1}
+    assert sum(sum(d.values()) for d in bins.values()) == len(rows)**2
+    for hist in bins.values():
+        assert len(hist) == 2
+        (a, u), (b, v) = sorted(hist)
+        assert (a, b) == (0, 1)
+        new = Counter((z, u ^ (u ^ v)*z) for z in range(2))
+        same_law(hist, new)
+    print("adaptive pre-dispatch handovers", len(rows)**2, "views", len(bins))
+
+
+def check_public_staircases():
+    """Fixed-point formula vs. reachability, with separate mark/loss events."""
+    total = 0
     for k in range(3, 9):
-        for r in range(1, 6):
-            # Instantiate the shortest fault-free trace, then audit the
-            # lower bound against the event times of the actual posts.
-            schedule = [(turn, i) for turn in range(2*r+1)
-                        for i in (range(k) if turn % 2 == 0 else reversed(range(k)))]
-            clock = {a: n for n, a in enumerate(schedule)}
-            posts = defaultdict(list)
-            for step, i in schedule:
-                for j in range(k):
-                    if (i < j and step % 2 == 0) or (j < i and step % 2):
-                        posts[i, j].append(clock[step, i])
-            for i, j in combinations(range(k), 2):
-                for u, v, offset in ((i, j, 0), (j, i, 1)):
-                    remaining = set(posts[u, v])
-                    for turn in range(offset, 2*r+1, 2):
-                        candidates = {time for time in remaining
-                                      if clock[turn, u] <= time < clock[turn+offset, v]}
-                        require(len(candidates) == 1, "direct evidence window")
-                        remaining -= candidates
-                        checked += 1
-                    require(not remaining, "unaccounted packet")
-            require(sum(map(len, posts.values())) == (2*r+1)*comb(k, 2), "sharp packet count")
-    print("direct packet windows", checked)
+        for bound in combinations_with_replacement(range(k), k+1):
+            u = bound[0]
+            for _ in range(k):
+                if bound[u] == u:
+                    break
+                assert u < bound[u] < k
+                u = bound[u]
+            assert bound[u] == u
+            seen, todo = {(0, 0)}, [(0, 0)]
+            while todo:
+                lost, marks = todo.pop()
+                nxt = []
+                if marks < lost:
+                    nxt.append((lost, marks+1))
+                if lost < bound[marks]:
+                    nxt.append((lost+1, marks))
+                for rec in nxt:
+                    if rec not in seen:
+                        todo.append(rec)
+                        seen.add(rec)
+            assert {lost for lost, m in seen} == set(range(u+1))
+            assert (2*u < k) == (not any(k-i <= u for i in range(u+1)))
+            total += 1
+        for t, q in product(range(k-1), range(k+1)):
+            b = [t if n < q else k-1 for n in range(k+1)]
+            u = b[0]
+            while b[u] != u:
+                u = b[u]
+            assert (2*u < k) == (2*t < k and q > t)
+    print("monotone threshold profiles", total)
+
+
+def check_identity_policies():
+    """All unions of up to three independent marker-to-set permissions on
+    three identities. Direct reachability ignores the closure algorithm.
+    """
+    k = 3
+    full = (1 << k)-1
+    states = range(full+1)
+    sub = lambda x, y: x & y == x
+    rules = list(product(range(full), range(1, full)))
+    counts = Counter()
+    overlap = 0
+    for size in range(4):
+        for chosen in combinations(rules, size):
+            policy = [{0} for _ in states]
+            for marks in states:
+                for req, limit in chosen:
+                    if sub(req, marks):
+                        policy[marks].update(d for d in states if sub(d, limit))
+            work = [(0, 0)]
+            seen = set(work)
+            while work:
+                C, M = work.pop()
+                ns = [(C | i, M) for i in set_bits(full ^ C)
+                      if C | i in policy[M]]
+                ns.extend((C, M | i) for i in set_bits(C ^ M))
+                for z in ns:
+                    if z not in seen:
+                        seen.add(z)
+                        work.append(z)
+            reached = {C for C, M in seen}
+            predicted = {0}
+            for _ in range(k):
+                predicted |= {d for c in predicted for d in policy[c] if sub(c, d)}
+            assert reached == predicted
+            down = {s for c in reached for s in states if sub(s, c)}
+            covering = any(a | b == full for a, b in product(reached, repeat=2))
+            assert covering == any((full ^ a) in down for a in down)
+            disjoint = any((full ^ a) in reached for a in reached)
+            overlap += int(covering and not disjoint)
+            counts[covering] += 1
+    assert min(counts[False], counts[True], overlap) > 0
+    print("identity-dependent policies", sum(counts.values()),
+          "requiring the overlap case", overlap)
+
+
+def check_score_tails():
+    """Exact selector distributions and the extremal lower-tail envelope."""
+    cases = 0
+    for m, n in ((2, 1), (2, 2), (2, 3), (4, 1), (4, 2)):
+        alphabet = range(2**n)
+        q = F(1, 2**n)
+        Z = [F(0)] + [comb(m-1, j-1)*q**(j-1)*(1-q)**(m-j)
+                      for j in range(1, m+1)]
+        assert sum(Z) == 1
+        # Fix the chosen answer to zero by relabeling, and all possible
+        # announced vectors independently of the other strings.
+        for j in range(m):
+            unknown = [i for i in range(m) if i != j]
+            for y in product(alphabet, repeat=m):
+                hist = Counter()
+                for x in product(alphabet, repeat=m-1):
+                    score = int(y[j] == 0) + sum(y[i] == a for i, a in zip(unknown, x))
+                    hist[score] += 1
+                for level in range(1, m+1):
+                    p = F(sum(c for a, c in hist.items() if a >= level), sum(hist.values()))
+                    assert p <= sum(Z[level:])
+                    if not y[j]:
+                        assert p == sum(Z[level:])
+                cases += 1
+        for e in (F(t, 32) for t in range(33)):
+            new = list(Z)
+            left = e
+            for a in range(m):
+                part = min(left, new[a])
+                new[a] -= part
+                new[m] += part
+                left -= part
+            assert sum(new) == 1 and sum(abs(a-b) for a, b in zip(new, Z)) <= 2*e
+            bound = sum(max(0, sum(Z[:j])-e) for j in range(1, m+1))*F(1, m)
+            assert bound == 1 - sum(a*z for a, z in enumerate(new))/m
+            assert bound + F(m-1, m)*e >= F(m-1, m)*(1-q)
+            if m == 2:
+                assert 2*bound == max(0, 1-q-e)
+    print("one-query score laws", cases)
+
+
+def check_silence():
+    # Outcomes 0,...,d-1 and one abort. Remaining mass is pending.
+    for d in range(2, 6):
+        for hist in product(range(5), repeat=d+1):
+            p = sum(hist)
+            if p > 10:
+                continue
+            error = max(p-x for x in hist[:d])
+            assert (d-1)*p <= d*error
+            if d == 2:
+                assert 2*error+(10-p) >= 10
+        for a in range(11):
+            q = F(a, 10)
+            error = q*(1-F(1, d))
+            assert d*error == (d-1)*q
+
+
+def check_color_restriction():
+    """Finite validation of the two-projection triangle in §4.5.
+
+    The auxiliary law selected for a color may change the probability of
+    reaching that color. The pieces can have total mass different from one.
+    """
+    def project(law):
+        size = Counter()
+        for (c, v), p in law.items():
+            size[c] += p
+        return {(c, u): p/2 for c, p in size.items() for u in (0, 1)}
+
+    def half(a, b):
+        return sum(abs(a.get(t, 0)-b.get(t, 0)) for t in set(a) | set(b))/2
+
+    unequal = 0
+    for fs in product(range(3), repeat=4):
+        # A decision selects a color by observed key and a private fair bit.
+        # A separate private fair coordinate permits the common projection.
+        def path(color, bias):
+            out = Counter()
+            for x, y, z in bits(3):
+                if fs[2*x+y] == color:
+                    out[color, z ^ y] += (bias if x else 1-bias)/4
+            return out
+        pieces = [path(c, F(2*c+1, 8)) for c in range(3)]
+        unequal += int(sum(sum(r.values()) for r in pieces) != 1)
+        assert all(p == project(p) for p in pieces)
+        for j in range(5):
+            true = [path(c, F(j, 4)) for c in range(3)]
+            assert sum(sum(r.values()) for r in true) == 1
+            # Vary the retained hidden coordinate on a small flagged mass.
+            for row in true:
+                for c, v in list(row):
+                    if v:
+                        amount = row[c, v]/3
+                        row[c, v] -= amount
+                        row[c, 0] += amount
+            for a, aux in zip(true, pieces):
+                assert half(a, project(a)) <= 2*half(a, aux)
+    assert unequal > 0
+    print("non-normalized sums of selected auxiliary pieces", unequal)
+
+
+def check_interleaved_reports():
+    """Two active calls in opposite directions, one unused shifted record.
+    Call 0 has a nominal private vector already, call 1 is between A and B.
+    The first takeover is chosen from their combined prefix. It includes
+    both live records and the unused stock at that site. The second takeover
+    is an endpoint too, leaving site 2. Some branches have already released
+    and erased the recipient's first-call work. No split proofs in this test.
+    """
+    edges = list(combinations(range(3), 2))
+    checked = 0
+
+    def row(i, owner, released, u, pads, rho, gate, stock, result):
+        if i == owner and released:
+            first = ("released", result)
+        else:
+            first = ("active", u, tuple(pads[e] for e in edges if i in e),
+                     rho if i == owner else None)
+        return i, first, gate, stock
+
+    for x, y, owner, xi in bits(4):
+        real, sim = Counter(), Counter()
+        Y = x*y
+        # The second input is fixed by an external previous private answer.
+        x2 = Y ^ x
+        for tape in bits(13):
+            p, d, v, e01, e02, e12, rho, q, e, w, r, a, b = tape
+            t = p ^ d*v
+            u = q ^ e*w
+            s = r ^ a*b ^ xi
+            pads = dict(zip(edges, (e01, e02, e12)))
+            A, B, C = x ^ d, y ^ v, x2 ^ e
+            shares = (p ^ B*d ^ A*B, t ^ A*v, 0)
+            z = actual_vector(shares, pads, owner, rho)
+            first = z[1] ^ C
+            release = (z[2] ^ B)
+            records = []
+            for i in (first, 1-first):
+                records.append(row(i, owner, release, ((p, d), (v, t))[i], pads,
+                                   rho, ((w, u), (q, e))[i], ((r, a), (b, s))[i], Y))
+            real[A, B, C, z, tuple(records)] += 1
+        for tape in bits(13):
+            A, B, C, z0, z1, z2, coin, side, w, neighbor, r, a, b = tape
+            z = (z0, z1, z2)
+            first = z1 ^ C
+            release = z2 ^ B
+            # Reconstruct each live side at its takeover, allowing either
+            # order for each of two distinct orientations.
+            p = t = q = u = d = v = e = rho = None
+            pads, records = {}, []
+            for step, i in enumerate((first, 1-first)):
+                if i == 0:
+                    d = x ^ A
+                    p = coin if t is None else t ^ d*v
+                    u = side if q is None else q ^ e*w
+                    rec, gate, local = (p, d), (w, u), p ^ B*d ^ A*B
+                else:
+                    v = y ^ B
+                    t = coin if p is None else p ^ d*v
+                    e = C ^ x2
+                    q = side if u is None else u ^ w*e
+                    rec, gate, local = (v, t), (q, e), t ^ A*v
+                if i == owner:
+                    rho = Y ^ parity(z)
+                other = [2] if step else [1-i, 2]
+                pads = extend(i, other, pads, local, z[i], rho if i == owner else 0,
+                              () if step else (neighbor,))
+                stock = (r, a) if not i else (b, r ^ a*b ^ xi)
+                records.append(row(i, owner, release, rec, pads, rho, gate, stock, Y))
+            sim[A, B, C, z, tuple(records)] += 1
+        assert real == sim
+        checked += sum(sim.values())
+    print("interleaved reporting histories", checked)
 
 
 def main():
-    scheduling()
-    packet_windows()
-    echoes_and_guards()
-    registrations()
-    windows_and_erasure()
-    arrays()
-    proof_prefixes()
-    gate_output_trials()
-    check_operators()
-    check_recovery()
-    more_operators()
-    bilinear()
-    hybrid_bounds()
-    setup_triggers()
-    print("PASS finite checks only")
+    if not __debug__:
+        raise RuntimeError("Assertions are required. Run without -O.")
+    groups = (
+        check_receipts, scheduling, echoes_and_guards, check_retirement_orders,
+        check_public_staircases, check_identity_policies, check_score_tails, check_silence,
+        check_magic_square, check_standard_form_moments, check_pad_fibers,
+        check_pad_sizes, check_color_restriction, check_threshold_sharing,
+        check_q2_lists, check_retired_helpers, check_mixed_laws, check_joint_handover,
+        check_tag_offsets, check_shifted_lookups, check_split_exposure,
+        check_interrupted_proof, check_registration_and_local_product,
+        check_candidate_tests, check_candidates_and_blocks, check_grid_fibers,
+        check_clean_pivots, check_product_exposures, check_dependent_gates,
+        check_incidence_counts, check_output_reports, check_preoutput_exposure,
+        check_joint_gate_delivery, check_interleaved_reports, check_resource_counts,
+    )
+    for group in groups:
+        group()
+        name = group.__name__
+        print("PASS", name[6:] if name.startswith("check_") else name)
+    print("PASS", len(groups), "deterministic finite test groups")
 
 
 if __name__ == "__main__":
     main()
-

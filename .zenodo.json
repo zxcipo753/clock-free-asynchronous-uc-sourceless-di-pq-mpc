@@ -1,8 +1,10 @@
 {
-  "title": "Asynchronous Sourceless Device-Independent Post-Quantum Multi-Party Computation",
-  "upload_type": "software",
-  "version": "1.0.0",
+  "title": "Clock-Free Asynchronous Live-UC Sourceless Device-Independent Post-Quantum Multiparty Computation with Adaptive Corruptions",
+  "upload_type": "publication",
+  "publication_type": "preprint",
   "publication_date": "2027-01-01",
+  "version": "1.1.0",
+  "description": "First released on 2027-01-01 (v1.0.0 DOI: 10.5281/zenodo.25862638, original title: 'Asynchronous Sourceless Device-Independent Post-Quantum Multi-Party Computation'). This v1.1.0 update establishes clock-free asynchronous live-UC security under adaptive corruptions with exact personal-deadline Q_2 characterization (2t < k early to k - 1 late), multi-invocation shared inventory, public-marker fixed-point characterization, and pending-delivery necessity without CRS, random oracles, trusted sources, rewinding, or computational assumptions, accompanied by deterministic verification checks (verify.py).",
   "creators": [
     {
       "name": "Peng, Qian",
@@ -13,33 +15,20 @@
       "orcid": "0009-0008-3096-1669"
     }
   ],
-  "description": "<p>Manuscript and deterministic verification software for clock-free, sourceless device-independent post-quantum multi-party computation with adaptive corruptions. The closed single-call and sequential protocols assume decisional LWE. The concurrent protocol uses a receiver-triggered local public-randomness register and one causal online simulator.</p><p>The manuscript gives bounds for plain-model concurrent simulation, termination with a silent sender, ordering traffic and recovery after local measurements. The Python checks cover finite instances of the scheduling rules, adaptive reports, operator identities and probability bounds.</p>",
-  "license": "MIT",
-  "access_right": "open",
-  "keywords": [
-    "asynchronous multi-party computation",
-    "device-independent cryptography",
-    "post-quantum cryptography",
-    "adaptive security",
-    "universal composability",
-    "learning with errors",
-    "von Neumann algebras"
-  ],
-  "related_identifiers": [
+  "contributors": [
     {
-      "identifier": "10.5281/zenodo.25860001",
-      "relation": "cites",
-      "scheme": "doi"
-    },
-    {
-      "identifier": "10.5281/zenodo.25859495",
-      "relation": "cites",
-      "scheme": "doi"
-    },
-    {
-      "identifier": "10.5281/zenodo.25847832",
-      "relation": "cites",
-      "scheme": "doi"
+      "name": "Peng, Qian",
+      "type": "ContactPerson",
+      "orcid": "0009-0009-2486-2485"
     }
+  ],
+  "access_right": "open",
+  "license": "cc-by-4.0",
+  "keywords": [
+    "device-independent cryptography",
+    "asynchronous MPC",
+    "adaptive security",
+    "live UC",
+    "post-quantum cryptography"
   ]
 }
