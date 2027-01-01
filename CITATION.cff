@@ -1,0 +1,29 @@
+cff-version: "1.2.0"
+message: "Please cite this release if you use the manuscript or verification software."
+type: software
+title: "Asynchronous Sourceless Device-Independent Post-Quantum Multi-Party Computation"
+version: "1.0.0"
+date-released: "2027-01-01"
+authors:
+  - given-names: "Qian"
+    family-names: "Peng"
+    email: "qianpeng@student.unimelb.edu.au"
+    orcid: "https://orcid.org/0009-0009-2486-2485"
+  - given-names: "Peiwei"
+    family-names: "Wu"
+    orcid: "https://orcid.org/0009-0008-3096-1669"
+license: MIT
+abstract: >-
+  This release contains a manuscript and deterministic Python checks for
+  asynchronous device-independent computation with adaptive corruptions.
+  It distinguishes closed sequential security under decisional LWE from
+  concurrent security with receiver-triggered public randomness. The checks
+  exercise finite scheduling, algebraic and probability identities.
+keywords:
+  - "asynchronous multi-party computation"
+  - "device-independent cryptography"
+  - "post-quantum cryptography"
+  - "adaptive security"
+  - "universal composability"
+  - "learning with errors"
+  - "von Neumann algebras"

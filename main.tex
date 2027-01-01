@@ -1,0 +1,2685 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1.05in,headheight=14pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{array,booktabs,tabularx}
+\usepackage{microtype}
+\usepackage[hidelinks,unicode]{hyperref}
+\hypersetup{
+  pdftitle={Asynchronous Sourceless Device-Independent Post-Quantum Multi-Party Computation},
+  pdfauthor={Qian Peng and Peiwei Wu},
+  pdfsubject={Adaptive security, clock-free delivery and concurrent composition}
+}
+\setlength{\emergencystretch}{2em}
+\setlength{\parskip}{2pt}
+\setlength{\parindent}{1.25em}
+\renewcommand{\arraystretch}{1.13}
+\setcounter{tocdepth}{1}
+\raggedbottom
+\theoremstyle{definition}
+\newtheorem*{closedthm}{Theorem A}
+\newtheorem*{plainthm}{Theorem B1}
+\newtheorem*{livethm}{Theorem B2}
+\newtheorem*{lemma}{Lemma}
+\newtheorem*{proposition}{Proposition}
+
+\title{Asynchronous Sourceless Device-Independent\\
+Post-Quantum Multi-Party Computation}
+\author{Qian Peng\thanks{Corresponding author. Email: qianpeng@student.unimelb.edu.au}
+\and Peiwei Wu}
+\date{January 1, 2027}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We study computation by \(k\ge 3\) parties on public authenticated links
+with arbitrary delays and up to \(k-1\) adaptive corruptions. Each
+controller acquires its entire bank of one-use quantum ports in a
+single local turn. The ports may be correlated in an arbitrary joint
+normal state, including on commuting Type~III algebras. Two-way
+handshakes separate measurement, formation of short images and
+publication of extraction choices. We prove a public-question guessing
+bound and a bilinear extraction estimate with quantum side information.
+Under decisional learning with errors, a plain protocol gives terminal
+security for a single call and sequential composition in a closed
+experiment with reversible access. For live, fully interleaved calls,
+a receiver-triggered local public-randomness register enables one
+straight-line simulator at every cut. A two-coalition inequality
+obstructs the corresponding plain-model guarantee. We also quantify
+termination under silence, the packet cost of ordering, and the
+recoverability of a measured laboratory. A missing packet may leave
+an output pending indefinitely.
+\end{abstract}
+
+\begin{center}
+\small
+\begin{tabularx}{.95\linewidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
+\toprule
+Result & What can the observer do? & Proof\\
+\midrule
+Theorem A & Stop a closed execution at a chosen cut. & \S\ref{sec:terminal}\\
+           & Choose new inputs at completed boundaries. & \S\ref{sec:sequential}\\
+Theorem B1 & Act as a live relay across a plain two-coalition cut. & \S\ref{sec:coalitions}\\
+Theorem B2 & Interleave calls and reuse released outputs immediately. & \S\ref{sec:concurrent}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\clearpage
+\tableofcontents
+\medskip
+\noindent\textbf{Guide to the bounds.}
+The per-position errors are given in~\eqref{eq:coinA} and~\eqref{eq:coinB}.
+The total per-call error is~\eqref{eq:error}. For the limits of
+simulation, delivery and ordering, see~\eqref{eq:plain},
+\eqref{eq:silence} and~\eqref{eq:packets}. The local recovery
+criterion is~\eqref{eq:center} and the sharp pinching loss is~\eqref{eq:pinching}.
+\clearpage
+
+\section{Results and security interfaces}\label{sec:results}
+
+Until a packet arrives, its receiver cannot distinguish a delayed
+sender from a silent one by listening to the link. We therefore specify
+computation by the order of local actions and irreversible disclosures.
+In particular, a receiver that has privately detected a failure may
+still have a pending result. All security errors below bound absolute
+differences of binary acceptance probabilities.
+
+The starting point is the synchronous protocol of Peng and
+Wu~\cite{pw-adaptive}, together with the transfer and physical
+constructions in~\cite{pw-batch,pw-foundations}. We give the
+construction and proofs here, including the rules for delayed delivery,
+the initial stock of devices and the observations at each cut. The two
+positive results use different interfaces for producing public coins.
+We call their protocols constructions A and B, respectively.
+
+Both constructions address adaptive, sourceless, device-independent
+post-quantum multi-party computation (DI-PQ MPC) with a dishonest majority.
+The controllers can trust the order in which they erase their own
+secrets. They cannot assume that a packet observed in transit will be
+the one that a peer acts on after a corruption. The proofs therefore
+keep a party's outgoing record separate from each recipient's
+installed entry. The same distinction governs the reconstruction of
+private masks when the next corruption is chosen from a partial
+transcript.
+
+Let \(k\ge 3\) controllers evaluate a public polynomial-size Boolean circuit over XOR,
+AND and constants, with separate classical private inputs and private lists of output
+occurrences. Reuse of wires, empty lists and repeated occurrences are allowed. There are
+at most \(k-1\) permanent corruptions, chosen in any order, including initially. The
+order \(1,\ldots,k\) is the order of surviving \emph{turns} in each round. The adversary
+may choose the next corruption adaptively.
+
+The security parameter is \(\lambda\). We assume the decisional
+learning with errors (LWE) hypothesis of Section~\ref{sec:positions}
+with the efficiency and isolation conventions below. For either
+construction \(X\), write \(\varepsilon_{X,s}\) for the per-call
+bound~\eqref{eq:error} at the public capacity of slot \(s\).
+
+\begin{closedthm}[Plain LWE, 0 CRS / 0 QROM]
+In the closed experiment, a clock-free protocol on authenticated links
+uses no common reference string (CRS), no random oracle of any kind
+and no external coin service. In particular it requires no quantum
+random oracle model (QROM). For one call its terminal error is at
+most \(\varepsilon_{\mathrm A}\). For at most \(m\) sequential calls
+the error is at most
+\(\min(1,\sum_{s=1}^{m}\varepsilon_{\mathrm A,s})\)
+under the common resource bound. Only the last call to start may be
+unfinished. The simulator may depend on the strategy, including its
+stopping rule, and is independent of the hidden inputs and the binary
+test. It uses reversible access on specified stopped intervals.
+\end{closedthm}
+
+\begin{plainthm}[Plain live interface]
+Under the two-coalition hypotheses of Section~\ref{sec:plain}, even a
+private multiplexer requires
+\(2\delta+2\varepsilon_S+\varepsilon_T\ge 1/2\).
+Here \(\delta\) counts failure under the efficient honest schedule,
+including nondelivery, and \(\varepsilon_S,\varepsilon_T\) are the two
+simulation errors. The conclusion includes Type~III laboratories.
+There is a separate obstruction to inverse access in a live reply.
+\end{plainthm}
+
+\begin{livethm}[Fully interleaved computational UC]
+In the local public-randomness hybrid of Section~\ref{sec:register},
+one straight-line causal online simulator per adversary works at all
+cuts, independently of the environment. For the specified
+universally composable (UC) interfaces the concurrent error is at most
+\(\min(1,\sum_s\varepsilon_{\mathrm B,s})\). For each physical position
+the setup samples one public uniform matrix on the transfer receiver's
+first authenticated request. It provides no private keys, oblivious
+transfer, commitment, device calibration, extraction oracle or ideal
+computation. The assertion uses the specified scope and timing of
+this setup and makes no optimality claim among setups.
+\end{livethm}
+
+In the sequential statement \(m=n_{\mathrm{call}}\) counts calls.
+Within a call, \(m\) in the authentication construction denotes the
+local repetition count. We give the proofs of Theorems A and B2
+in Section~\ref{sec:composition} and the independent proof of Theorem B1
+in Section~\ref{sec:plain}.
+
+The scheduling and algebraic identities are unconditional. The two positive
+cryptographic conclusions are computational. With honest controllers, ideal equipment
+and fair service the error bounds are given in Section~\ref{sec:error}. No assertion of
+delivery, including delivery of abort, is made against a silent participant.
+Section~\ref{sec:silence} gives the sharp obstruction \(2\varepsilon+\beta\ge 1\).
+
+\subsection{Systems, efficiency and isolation}\label{sec:systems}
+
+\paragraph{Laboratories and instruments.}
+
+Transcript registers remain classical throughout. Work on commuting unital von Neumann
+algebras on a common Hilbert space in an arbitrary joint normal state, including
+correlations with input labels and external memory. Centers may overlap. Unused private
+ports commute with one another and with exterior systems. One invocation of a port
+accepts a whole classical word and returns a whole finite answer. It can use a joint
+measurement across all peers and coordinates. A local instrument is a family of normal
+completely positive outcome adjoints whose sum is unital. It pulls local observables
+into the designated input algebra and the sum fixes the joint remote algebra pointwise,
+also at matrix levels. The remote condition includes any allowed future exterior tests
+up to a handover. Corruption changes authority, without copying systems. The exterior
+may act jointly on all systems under its authority. No device is acted on merely by
+waiting.
+
+A classical branch carries a positive normal functional at its original weight. Its
+successor on outcome \(a\) sends \(X\) to \(\omega(T_a(X))\). For a remote \(D\) the outcome
+map satisfies \(T_a(DX)=D T_a(X)\) and the right identity as well. Indeed apply the
+unital map on the direct sum of outcomes to diagonal \(D\). The two Schwarz defects
+vanish. In an isometric dilation \(\Phi(X)=V^{*}\pi(X)V\) the first defect is
+\((\pi(D)V-VD)^{*}(\pi(D)V-VD)\), and likewise for \(D^{*}\). Insert the outcome
+projection. In particular local measurement followed or preceded by remote operations
+gives the same joint probabilities when all controls are fixed and the measured port is
+retired. The membership condition on local pullbacks is essential if the remote join is
+smaller than the full commutant. A common normal continuation contracts half predual
+norm on Hermitian differences by duality with self-adjoint contractions. Sum norms over
+classical blocks. Changing a continuation on common mass \(t\) costs at most \(t\).
+These facts require no trace on a laboratory.
+
+\paragraph{Trusted actions and erasures.}
+
+Controllers, private independent fair coins, isolation, honest irreversible deletion,
+classical authenticated public addressing and atomic local transitions are trusted.
+``Sourceless'' refers to the supplied quantum state. It does not remove controller
+coins. Before its first use an honest controller's equipment passes to an adversary upon
+corruption. A use includes question formation, invocation, local default for a missing
+answer within the total instrument and permanent disposal, all atomic. There is no
+device-response clock. A device that can hang outside this interface can stall the
+protocol. After disposal no later exposure exports its private memory. A controller
+keeps its original input and any released output. Corruption discloses all live records,
+including waiting buffers and any unused classical stock. There is no master random
+tape. A failure deletes that call's private work at the transition detecting failure and
+retains its status and public record. It never resumes while honest. Erasures precede
+visible posts.
+
+\paragraph{Atomic first-round acquisition and port retirement.}
+
+Let \(n_{\mathrm{call}}\) count the provisioned slots. All sums of errors run over that
+roster, with public worst-case capacities, even if the caller adaptively skips names.
+For sequential use one can simply number the slots by invocation. For several calls
+provision a polynomial roster of distinct public slot names with public capacities and
+one isolated port per party per slot, in an arbitrary \emph{joint} normal state. A fresh
+single call needs only one port per party. The same \(k\) controllers are used
+throughout. Circuits may be padded to the announced capacities. Only the question sizes
+need be known for unused slots. At a party's first data turn in any slot, privately
+collect the questions and answers of Section~\ref{sec:quantum} for \emph{all} its slots,
+each with fresh independent question coins, in one atomic local transition. Permanently
+retire every invoked port in this transition. Store each result, including any sampling
+failure, in a separate compartment until that slot uses it. Do not signal, branch in a
+different slot on, or consult a future record. No cross-slot failure flag exists.
+Pre-use exposure before this transition transfers all unused ports. Afterwards
+corruption exposes all remaining stock as classical data. A fair party may order these
+commuting port invocations by name. This is a protocol change for composition. There is
+no global initialization gate, trusted dealer or assumption that a previously measured
+device is fresh. Registration of a name never reuses a packet address.
+
+\paragraph{Scope of the computational assumption.}
+
+Before fresh computational comparisons, the exterior can use arbitrary allowed normal
+operations with forward access at the specified events. From the first fresh
+cryptographic challenge of the computation, all \emph{affected} work up to and including
+the final binary test must be polynomial-size quantum circuits on polynomially many
+active qubits, with arbitrary instance-independent polynomial-qubit advice. Include the
+scheduler, corrupt equipment use, further reports, future invocations, caller,
+environment and tests. Passive commuting multiplicity is unrestricted. An adaptive prior
+prefix can be fixed at its original mass. The state on the finite active matrix units is
+an exact advice state independent of the fresh challenge. Equivalently a Hermitian
+binary-test difference \(D\) bounded by \(\eta\) on every unit vector satisfies
+\(-\eta 1\le D\le\eta 1\), also in any representation of those matrix units. This is a
+bound on the specified averaged test. It gives no likelihood-ratio assertion on
+transcripts. An arbitrary challenge-controlled normal oracle is outside this LWE
+assumption.
+
+In construction A a closed strategy supplies reversible circuits and adjoints on the
+finite stopped intervals of Section~\ref{sec:serial}, with all touched wires, dephasing
+copies and clean work. No live user supplies replies there. In construction B the
+external environment may be live at every permitted boundary and no inverse is supplied.
+A common polynomial \(P^{*}\) bounds the full reductions, including advice,
+continuations, tests and circuit synthesis. It may depend on the strategy and test. All
+protocol and observation work counts active events. Passive delay carries no cost. The
+cost of forward calls to arbitrary normal instruments counts as calls. In particular
+paths entirely before the computational phase need no synthesis. These are the
+computational interfaces, even when the initial representation consists of Type~III
+factors. By Section~\ref{sec:machine}, before any honest position turn, every then
+honest party has collected its whole stock. The possible early public draw by a faulty
+receiver in construction B is a statistical change only. It invokes no honest algorithm
+on an LWE challenge. No later LWE comparison has to synthesize a new honest measurement.
+
+\subsection{Ideal calls and observations}\label{sec:ideal}
+
+The private inputs of a call are fixed at admission. Initial corruption gives the
+corresponding inputs immediately. Later corruption reveals the original input for that
+slot only when it exists. Before evaluation the simulator may stop with abort, or at the
+input agreement boundary submit once the vector for parties then corrupt. The remaining
+coordinates are the original inputs. All are henceforth fixed. Evaluation gives the
+simulator exactly the lists of the corrupt parties. A later corruption gives the
+corresponding prescribed list, even if delivery was or will be suppressed. No private
+honest value is leaked otherwise. There is selective abort. In the absence of corruption
+allow a common input-free setup failure, possibly correlated through the supplied state,
+with no direct input read. The simulator has the same input-free one-use port access and
+handovers as the honest preparation, and can act on its simulated classical records.
+This access is part of the ideal physical interface.
+
+In construction A, a completed call has a private list or abort for every survivor. The
+adversary does not get feedback from these lists. A corruption after a party's final
+turn obtains its retained output if any. The comparison includes public history and
+event indices, reports, actual corruption record, coalition output, accessible systems,
+reference and honest results. At a terminal observation the simulator can additionally
+withhold any subset of the honest results without reading them. The observation rule is
+part of the closed experiment. At ordinary sequential boundaries the caller may process
+all results and choose new inputs. It starts nothing else before all surviving turns of
+the current call have finished. All still usable state is compared there.
+
+In construction B, the simulator can delay each output and at the corresponding release
+authorize the list or abort exactly once. A still unreleased output is pending. The
+environment can use delivered outputs immediately, including to determine later
+invocations. Only release status is public. The service records the actual corruption
+set independently of any simulator declaration. Corruption is common across slots,
+atomic with respect to outside actions. The real and ideal parties have the same public
+input lengths and admission notices. The scheduler can defer service without sending a
+failure symbol. The UC assertion quantifies over polynomial active interactive contexts
+with these ports, one simulator per adversary independent of the context, and any finite
+admissible observation. It includes other protocols using their own resources and the
+permitted external wires. It gives no access by unrelated protocols to private setup
+subroutine wires.
+
+\section{Clock-free two-way handshakes}\label{sec:machine}
+
+Compile a finite public list of \(R\) data rounds plus one final turn. Index each slot
+by name, round, sender and receiver with a fixed purpose and length. Links authenticate
+only the immediate sender. An outer invalid frame does not fill a slot. Within a frame,
+\texttt{BAD}, \texttt{NO} and \texttt{PAD} have explicit distinct codes, and well-framed
+invalid payloads fail the application parser. A missing packet causes a wait. Use the
+first framed entry even if early. Ignore duplicates. Honest posts are immutable in the
+network, but a newly corrupt sender can issue additional packets.
+
+The ordered core \(O\) takes one turn in ascending order per surviving party.
+Corruptions can intervene before, between or after turns, including just before and just
+after the following installation \(F(r)\). Each turn reads only its preceding installed
+inbox and local records, updates atomically and returns a whole public-data vector.
+\(F(r)\) merely installs inboxes at survivors. Every sender honest there supplies its
+actual entries. For \emph{every} sender corrupt there, use arbitrary independent entries
+per recipient, even if an honest vector has already been observed. No private operation
+occurs at \(F\). Self entries are local records. After \(F(R)\) final turns occur in
+ascending order. The scheduler sees their occurrence. The core can pause between events.
+
+Use the following physical actions, all atomic after the indicated waits.
+
+\begin{description}
+\item[Send \(S(i,r)\), \(1\le r\le R\).]
+Wait for the preceding local lock if \(r>1\) and for all current data
+from lower labels. Perform the turn on the preceding inbox, ignoring
+current payloads. Post the current data to higher labels and hold the
+entries for lower labels.
+\item[Lock \(L(i,r)\).]
+After \(S(i,r)\), wait for all current data from higher labels.
+Lock this entire inbox and post the held vector to lower labels.
+\item[Final turn \(S(i,R+1)\).]
+Wait for \(L(i,R)\) and the final signals from lower labels.
+Run the private final turn and post an empty final signal to higher labels.
+\end{description}
+
+Each data turn sends on \emph{all} links including padding. In construction B the
+additional public subroutine waits described in Section~\ref{sec:register} apply only to
+users of that subroutine. Wrapper memory holds public payloads, never the private
+openings or pad copies used to create them. Keep the public records through the call. On
+corruption disclose also the files of held posts, buffered future packets, and lock
+flags. Buffers are inert. Inactive controllers continue padding, even after application
+failure.
+
+\textbf{Execution identity.} At a turn all lower labels still honest have taken that
+turn, by their posts. All parties still honest have the preceding lock. This follows
+from the party's own lock, the lower turns, and the fact that every higher party's
+preceding post to this party required its lock. At a lock all currently honest parties
+have taken the current turn by the same two directions. Honesty now implies honesty at
+the earlier post.
+
+An adapter runs the real queues and wrapper, learns the whole \(O\) vector but shows
+only actual posts, and inserts \(F(r)\) immediately before the first honest next turn.
+At that instant all surviving inboxes are locked. An honest sender there could only have
+filled its own entries faithfully. Install the recorded winners for all other senders. A
+corruption before installation gets the core memory plus the adapter's exact records,
+even if some locks already exist. A corruption afterwards sees the same installed
+entries. Never use a later corruption to revise an installed entry. No quantum operation
+is advanced. Induction on the actual event history gives the very same subnormalized
+functional at each cut, including transfers of authority. For multiple calls process the
+actual interleaving and one common corruption event. This proves an online identity with
+zero error.
+
+With fair local service and eventual delivery on all-honest links, induction up through
+the turns, down through the locks and up through the final turns proves progress. In
+construction B the request is sent before the dependent turn in an honest execution and
+the setup responds fairly. The wrapper costs \(Rk(k-1)+k(k-1)/2\) point-to-point packets
+in a completed honest execution, separate from setup calls. It needs \(O(Rk^2)\) logical
+slots in total, plus traffic-dependent queue processing.
+
+\section{Checks, erasures and installation cuts}\label{sec:cuts}
+
+The following expansion fixes the semantics of every sending interval. Use index order
+within lists and a fixed topological order of gates. Vectorize identical-purpose
+per-peer fields or serialize the listed actions as separate rounds. Use a fresh round
+for every dependency. Private processing requiring no packet has a \texttt{PAD} round.
+All branch allocations are made at their maximum sizes and unused rounds send
+\texttt{PAD}. A received field is parsed at the next indicated local turn, never upon
+network arrival. Put a dedicated processing round after a send whenever checks or
+deletion are due before the next send. This convention also applies after the last send
+of a window. A local computation and its prescribed outgoing send, when given as one
+action, are indivisible.
+
+\begin{itemize}
+\item A guard is a data round of \texttt{YES} from parties that have passed all prior
+required checks and \texttt{NO} from failed ones. Include one's own status. The next
+turn acts only if every entry is \texttt{YES}. Otherwise it fails. A guard cut is its \(F\).
+Eligibility can be computed there from the installed entries and the previous statuses,
+without applying an early physical erasure. Exposure before the next turn still returns
+the pre-turn record. Let \(H\) consist of all parties honest at \(F\)
+and let \(H^{+}\subseteq H\) consist of those whose installed vectors clear
+the guard. If \(H^{+}\) is nonempty, draw the deferred joint records for all of \(H\). Project actions to \(H^{+}\) and parties still
+honest when their turns occur. Continue every later guard from the actual live statuses.
+
+\item A public value uses a speaker round, an echo round and a check round. The speaker
+includes its own sent value locally. Each live party echoes its actual installed value
+or a failure code to everyone. Require a complete identical valid vector including the
+local value. Put a guard before dependent use. Two accepting parties honest through echo
+installation have equal values since each received the other's real echo. If the speaker
+was corrupted after sending, the delivered speaker values can differ. If an echoer was
+corrupted after echoing, its entries can differ too. Neither case affects this
+two-survivor argument. A sole acceptor uses its own value. No consistency with a
+departed speaker's original send is assumed.
+
+\item Guard the start of each physical position as a whole, each array, each storage
+batch, each public claim before dependent proofs, each local trial before use of its
+result and each subsequent dependent stage. This can be implemented by inserting a guard
+before every dependent action outside the special device and serial intervals. Use no
+guard inside the device tests of Section~\ref{sec:quantum} or the coin-response
+intervals of Section~\ref{sec:serial}. A final guard precedes the ordered final turns. A
+missing required syntactic item \emph{inside} a filled vector is failure. Never infer
+this from network silence.
+\end{itemize}
+
+If some honest party can act, everyone in \(H\) passed the preceding checks, since any
+previous failure still honest at \(F\) supplied \texttt{NO} to everyone. A split current
+guard is possible. Whoever skips a required action fails and cannot pass a subsequent
+guard while honest. If \(H^{+}\) is empty, every survivor either fails at its next turn
+or leaves the honest set first. With at least one permanent survivor there is no later
+eligible action. If a previously failed party leaves before a new \(F\), a surviving
+verifier's earlier installed entries still stand. These statements use only honesty at
+the relevant installation. The simulator retains nominal records for the whole \(H\)
+even when some are about to be erased. It answers a post-erasure exposure with the
+reduced record only.
+
+\paragraph{Where decisions become binding.}
+The following rules specify how the protocol handles new information
+between an outgoing post and its use.
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Event & Rule for the ordered execution\\
+\midrule
+Local turn & Turns and \(F\) separate actions, receipts and corruptions. Only stopped closed circuits have adjoints.\\
+Receipt & Use framed slots, explicit padding, survivor echoes and the guard installation \(F\).\\
+Device use & Collect once with a total instrument. Run the fixed tests and delete images at the specified turns.\\
+Reply & Keep a disjoint window through the last processing step. Stop at the installed entry, failure or first corruption request.\\
+Storage & Install storage before challenges. Authenticate compression and delete superseded data before the mask guard.\\
+Evaluation & Use one agreement cut, one nominal output cut and ordered private release.\\
+Silence & Only actual events and explicit fields enter a transcript. Silence supplies no timed public symbol.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{A fixed schedule of rounds}\label{sec:expansion}
+
+The following convention selects a schedule from the vectorization options above. Use
+one round per item in a chain, left to right. A ``check'' on its own is a local
+processing round with \texttt{PAD} output. In a send followed by a dependent send the
+second turn first checks its preceding installed field. Private erasure specified at
+sending stays in that send. On a failed check send the explicit inactive code and erase.
+Ignore unused fields. Slot identities and maximum lengths come from the public circuit
+and Section~\ref{sec:error}. Insert no data-dependent rounds.
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.225\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Operation & Sequence of rounds\\
+\midrule
+Collection in a slot & Collect or take reserved record \(\to\) questions \(\to\) test signs \(\to\) matrix and tag \(\to\) pass bits \(\to\) validate \(\to\) form images and erase raw data \(\to\) extraction choices \(\to\) derive key and erase images \(\to\) transfer guard.\\
+\addlinespace
+Physical transfer A & Guard \(\to\) offset \(\to\) \(L\) copies of commit, reply, open, check \(\to\) \(L\) copies with roles exchanged \(\to\) masked column \(\to\) masked ciphertexts \(\to\) decode and close.\\
+\addlinespace
+Physical transfer B & Guard \(\to\) trigger slot \(\to\) masked column \(\to\) masked ciphertexts \(\to\) decode and close.\\
+\addlinespace
+Compression & Guard \(\to D\to G\to\) check and close.\\
+\addlinespace
+Storage of a cell family & Guard \(\to\) local choice or derivation \(\to\) all offsets to the respective peers \(\to\) form tables and assign \(\to\) guard.\\
+\addlinespace
+Echo of a value & Guard \(\to\) speaker \(\to\) echoes \(\to\) check \(\to\) guard.\\
+\addlinespace
+Affine opening & Echo value \(\to\) in verifier order repeat list, sums, side, opening, check, guard for each trial.\\
+\addlinespace
+Registration of a family & Store main and auxiliary cells \(\to\) in index order echo each challenge and use an affine opening for its response \(\to\) guard.\\
+\addlinespace
+Application & Erase obsolete material \(\to\) input guard \(\to\) masked input echoes \(\to\) agreement guard \(\to\) gate openings in circuit order \(\to\) output guard \(\to\) output openings in occurrence and party order \(\to\) final guard \(\to\) private final turns.\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Take the first guard after device processing as the transfer cut, the guard after all
+logical transfers and before registration as the registration cut, and the input guard
+immediately after the erasure round as the application sampling cut. The agreement and
+output guards are separate even with no input or gate. Consecutive guards can be kept as
+separate rounds. At a distinguished guard use the designated \(F\), even if another
+guard follows immediately. Unconditional public \texttt{PAD} fields are not
+secret-dependent. For local and block tests, allocate the maximum number of public
+openings, using dummy fields at all skipped positions determined by verified public
+flags. A mismatch in public branch interpretation fails the affected check. Registration
+masks are local auxiliary cells only. Reserve the same maximum trial slots even for an
+empty support. Guard the transition to each new dependent test. The final guard is round
+\(R\).
+
+At a corruption between a send and the next installation, send-side deletions have
+happened, receiver-side deletions requiring that installation have not. In particular in
+a physical transfer \(T\) still holds its selected secret and incoming pad until decode,
+while \(S\) has already deleted its encryption coins and outgoing pad at the ciphertext
+send. A later counterfeit may change what \(T\) will decode, never what the honest \(S\)
+must report. In a trial, reserve on list selection at the verifier and on acceptance of
+that list at the holder. Burn both sides at the holder's opening send and at the
+verifier's check, or erase on local failure. Any commitment opening data disappear at
+the opening send. A party that has not yet taken its ordered turn on corruption has none
+of that turn's private draws, even if a lower label has already sent. The generic
+secret-free wrapper records persist as stated in Section~\ref{sec:machine}. These rules
+separate physical changes from the simulated sampling times.
+
+No wall-clock step or counter for deciding a refusal is used below. A polynomial
+observation budget belongs to the distinguishing experiment only.
+
+\section{Quantum input and commuting-operator rigidity}\label{sec:quantum}
+
+Logarithms in exponent estimates are natural unless marked. Use binary XOR for addition
+of bits. Let \(E_0=k(k-1)/2\), and let \(b\) be the per-edge pad capacity of
+Section~\ref{sec:error}. Use
+\[
+\begin{aligned}
+\Delta&=10^{-6},\qquad
+\gamma=10^{-11}\Delta^2/33,\qquad c=\gamma\Delta/512,\\
+h&=\lambda^2,\qquad r=b+2\lambda+4,\qquad J_0=E_0(4h+4\lambda+32),\\
+s_0&=\left\lceil\frac{16(2r+E_0(b+1)+J_0+b+2\lambda+1)}{c}\right\rceil,\\
+n&=s_0^2,\qquad J_1=E_0(b+1)s_0.
+\end{aligned}
+\]
+
+Thus \(s_0\ge r\), \(n\ge\max(h,2/\gamma)\), and
+\(cn\ge(2s_0r+J_0+J_1+b+2\lambda)\ln 2\), directly by substitution. Use the public
+maximum \(b\) if the slot is provisioned in advance.
+
+\subsection{Questions, short images and key transport}\label{sec:questions}
+
+On each edge the lower index asks \(n+h\) independent uniform rows from \(\{1,2,3\}\).
+Its peer independently marks one test by a fair bit in each of the first \(h\) disjoint
+pairs of coordinates. At a test it asks a binary fair CHSH question \(y\), elsewhere a
+uniform column from \(\{1,2,3\}\). No designations go to the row port. Sample each
+ternary letter with at most \(2\lambda\) two-bit draws rejecting \(11\). On exhaustion
+set a failure flag and complete the fixed schedule with defaults. One device word
+includes all peers, before any question publication. Take two signs on square lines,
+completing the third by row parities \((+,+,+)\) and column parities \((+,+,-)\). Decode
+a missing sign by a fixed legal default. Represent \(-\) by bit one.
+
+Exchange question words in one round, check the pattern, then exchange two row signs and
+the binary column sign at tests. Score only rows \(x=1,2\), using respectively the first
+and second row sign. Require at least \(h/2\) scored and win fraction \(\ge 27/32\) for
+sign product \((-1)^{(x-1)y}\). In nontest order take the intersection words \(W\) at
+the two ends, reshaped as \(s_0\) by \(s_0\) matrices \(X\). In a fresh round the row
+side sends a uniform \(\lambda\) by \(n\) binary matrix and its product with \(W\). The
+column side compares to its own product. Exchange pass flags and require affirmative
+results. Schedule fixed-size fields even on rejected paths, revealing no
+coordinate-specific errors. Independent public question and matrix coins may be sent on
+schedule even on an invalid branch. Make all cross-peer decisions only by the specified
+flags. No use of application inputs occurs.
+
+Before sending \emph{any} extraction choice use a separate private-processing round at
+all parties. Independently on each edge the row side chooses a uniform binary
+\(b\)-by-\(s_0\) matrix \(R\) and retains \(RX\) and \(R\). The column side
+chooses a uniform \(s_0\)-vector \(u\) and retains \(Xu\) and \(u\). Erase raw answers and copies. Exchange
+choices in the next round and compute \(RXu\) using the local image and installed peer
+choice, rejecting bad formats. Erase images in the following processing round before the
+transfer guard. This separation ensures every surviving laboratory has formed its images
+before any honest choice is released. Failure uses the ordinary deletion rule, with any
+independent public padding generated separately. Retain only unspent key locations. No
+confirmation is sent. Use disjoint address intervals for every protected packet,
+including padding. Erase each interval at local use, burning unused allocations. For a
+mixed edge use the surviving endpoint's actual key in both directions without any
+secrecy assumption.
+
+Honest equipment uses, per coordinate, two halves of a maximally entangled
+four-dimensional pair. With Pauli \(X,Z\) and \(Y=iXZ\), measure rows and transposed
+columns of
+\[
+\begin{pmatrix}
+X\otimes 1 & 1\otimes X & X\otimes X\\
+1\otimes Z & Z\otimes 1 & Z\otimes Z\\
+X\otimes Z & Z\otimes X & Y\otimes Y
+\end{pmatrix}.
+\]
+
+Multiplication gives commuting lines of the required parity. Transposition gives perfect
+intersection agreement. At tests the column observable is the transpose of
+\(((X+(-1)^y Z)\otimes 1)/\sqrt{2}\). The scored win probability is
+\(\omega=(2+\sqrt{2})/4\). Independent honest pairs give the two Hoeffding
+tails~\cite{hoeffding} \(\exp(-h/18)\) and \(\exp(-h(\omega-27/32)^2)\) from mean count
+\(2h/3\) and minimum count \(h/2\). Only completeness uses this preparation.
+
+For completeness, the common tail estimate follows directly. For any
+random variable \(Z\) in \([0,1]\), the function
+\(g(t)=\ln\mathbb E\exp(t(Z-\mathbb E Z))\) has \(g(0)=g'(0)=0\).
+Its second derivative is the variance under exponential tilting,
+at most \(1/4\) by bounding the squared deviation from \(1/2\).
+Thus \(g(t)\le t^2/8\). For \(m\) independent variables, multiply the
+moment bounds and use Markov's inequality with \(t=-4a\) to bound a
+downward deviation \(ma\), \(a>0\), by \(\exp(-2ma^2)\).
+Apply this first to the score count with \(a=1/6\), then condition on
+the scored positions and take \(a=\omega-27/32\). The same estimate
+with \(m=4N\) and \(a=1/4\) gives the shortage bound in
+Section~\ref{sec:hidden}.
+
+\subsection{Exact agreement with public questions}\label{sec:rigidity}
+
+We prove the needed bound for arbitrary commuting strategies. For \(n\) independent
+square coordinates, an exterior player, even given both question words, has probability
+at most \(\exp(-cn)\) of guessing the entire intersection word \emph{and} both devices
+agreeing everywhere. There is no division by the pass probability.
+
+Use a cyclic vector representation with weak closures. A finite positive operator-valued measure (POVM) \(E_a\)
+may be dilated using the isometric column \(V=(\sqrt{E_a})_a\) and the self-adjoint unitary
+with block rows \((0,V^{*})\) and \((V,1-VV^{*})\). Conjugate the coordinate
+projections, assigning the initial summand to any outcome. Compression to that summand
+gives the effects. Use a common initial embedding for alternatives, separate private
+matrix flags for distinct players. All cross-player products compress correctly by
+commutation.
+
+First hide the question pair from the guesser with probability \(1/2\) independently per
+coordinate, sending \(\ast\) then. Require agreement always and a correct guess when
+shown. For one play, on a unit vector \(\xi\) with failure probability \(d\), the
+reflections \(R_s,C_s,G_s\) for a cell \(s\) read the row sign, the column
+sign and the exterior guess when the cell is shown. They satisfy
+\[
+\|(R_s-C_s)\xi\|,\ \|(R_s-G_s)\xi\|\le t=9\sqrt d.
+\]
+
+Indeed a shown cell has mass \(1/18\), and squared difference of commuting signs is four
+times mismatch. To swap \(R_s R_j\) on \(\xi\) replace the last letter by \(C_j\),
+commute left, replace \(R_s\) by \(G_s\). From the reverse order use \(G_s\) then
+\(C_j\). These two copies commute, giving cost \(4t\). Move a suffix of length \(l\) to
+reversed column copies at the far left and restore at cost \(2lt\). Each adjacent swap
+in a nine-letter word therefore costs \(\le 18t\). Nine inversions change row-major to
+column-major order. Replacing all nine by reversed column copies gives opposite total
+signs, hence \(2\le 171t\) and \(d\ge 4/(171\cdot 9)^2>\Delta\). The homogeneous lower
+bound is \(\Delta\|\xi\|^2\) on any starting vector.
+
+Two estimates give the parallel bound.
+
+\begin{enumerate}
+\item \emph{Local motion.} For vectors \(v,w\) and a von Neumann algebra \(M\), a
+unitary in \(M_2(M)\) takes \((v,0)\) within squared distance
+\(2\|(\omega_v-\omega_w)|_{M'}\|\) of \((w,0)\), where \(\omega_v\) is the vector
+functional. On the full commutant write the difference as \(d_{+}-d_{-}\) by Jordan
+decomposition. Both restrictions are dominated by
+\(\Omega=\omega_v+d_{-}=\omega_w+d_{+}\). In its cyclic representation \((\pi,z)\), a
+positive \(a\le\Omega\) defines a positive contraction \(C_a\) by the form \(a(b^{*}c)\)
+on \(\pi(b)z,\pi(c)z\) by Cauchy--Schwarz. Moving a left multiplier shows
+\(C_a\in\pi(M')'\). The vector \(\sqrt{C_a}\,z\) represents \(a\) and has squared
+distance from \(z\) at most \((\Omega-a)(1)\) since \((1-\sqrt{t})^2\le 1-t\). The two
+representing vectors thus have squared distance at most \(2(d_{+}+d_{-})(1)\).
+Write \(C_v,C_w\) for the contractions corresponding to the two restrictions.
+The assignment \(T_v(bv)=\pi(b)\sqrt{C_v}\,z\) preserves inner products
+because the two vectors represent the same functional on \(M'\).
+Define \(T_w\) in the same way. Both maps intertwine the cyclic
+subspaces and extend by zero on their orthogonal complements. The product \(J=T_w^{*} T_v\) lies in \(M''=M\) and
+preserves their cross inner product in the form \(\langle w,Jv\rangle\). The block rows
+\((J,\sqrt{1-JJ^*})\) and \((\sqrt{1-J^*J},-J^*)\) form a unitary by functional
+calculus. Expanding the squared distance proves the estimate. Replacing \(M'\) by just
+the named other players would not justify membership in \(M\).
+
+\item \emph{Product marginal bound.} Let \(q\) be a finite product law,
+\(0\le a_x\le q(x)\sigma\), \(\sigma(1)\le 1\). Put \(a=\sum a_x\), \(r_0=a(1)\),
+\(a_{iu}=\sum_{x_i=u}a_x\). Then
+\[
+\sum_i \left(\sum_u\|a_{iu}-q_i(u)a\|\right)^2 \le 24r_0^2\ln(1/r_0).
+\]
+
+The zero case is immediate. Take self-adjoint contractions \(H_{iu}\) witnessing the
+norms with positive signs to arbitrary accuracy, \(Z_i(u)=H_{iu}-\sum_v q_i(v)H_{iv}\)
+and \(d_i=\sum_x a_x(Z_i(x_i))\in [0,2r_0]\). Spectral Jensen, domination and the
+exponential series give, for \(0\le t_i\le 1/2\),
+\[
+\begin{aligned}
+r_0\exp\left(\sum_i t_i d_i/r_0\right)
+ &\le \sum_x a_x\left(\exp\left(\sum_i t_i Z_i(x_i)\right)\right)\\
+ &\le \prod_i\bigl(\exp(2t_i)-2t_i\bigr)
+ \le \exp\left(6\sum_i t_i^2\right).
+\end{aligned}
+\]
+
+In the product average every ordered word with a singleton index vanishes by centering.
+Bound every other word by the product of the norms \(\le 2\) per letter, and count by
+multinomial multiplicity. Taylor's bound gives the last inequality. Set
+\(t_i=d_i/(12r_0)\), take logs and pass to the norm suprema. This uses no joint
+measurement of the \(H\)'s.
+\end{enumerate}
+
+\paragraph{Parallel repetition.}
+
+Let \(p_j\) be winning mass on a random \(j\)-subset of the \(n\) coordinates in the
+hidden-question game. Put \(m_0=\lfloor\gamma n\rfloor\). If
+\(p_{m_0}>\exp(-\gamma\Delta n/128)\), multiplying successive ratios gives some
+\(j<m_0\) with
+\[
+p_j-p_{j+1}\le p_j\Delta/64,\qquad
+H_0=j\ln 32+\ln(1/p_j)\le \gamma n(\ln 32+1).
+\]
+
+Indeed \(m_0\ge\gamma n/2\). If every ratio were less than
+\(1-\Delta/64\), their product would be at most
+\(\exp(-m_0\Delta/64)\), contrary to the hypothesis. Also \(p_j\ge p_{m_0}\).
+There are at most \(4\cdot 4\cdot 2=32\) joint answers per coordinate. Fix the random subset
+and its questions. Off the subset use independent component labels. With probability
+\(1/3\) draw row and column independently and give \(\ast\) to the guesser. With
+probability \(2q(x,y)/3\) fix \((x,y)\), and give \(\ast\) or \((x,y)\) with
+probabilities \(1/4,3/4\), where \(q\) is the uniform product law. This gives precisely
+the required distribution and is product across players given the labels.
+
+Denote all fixed data by \(b_0\). Prepare the residual local question registers with
+square-root probability amplitudes. Use the same answer projections controlled
+diagonally by these registers for every \(b_0\). For each winning tuple \(t\) on the
+subset apply the product of the three coarse projections onto extensions of \(t\),
+obtaining \(v_{b_0t}\) with squared norm \(r_t\). Then
+\(\mathbb E_{b_0}\sum_t r_t=p_j\). Include all local question matrices in the respective
+player algebra \(M_P\). At position \(i\) outside the subset replace player \(P\)'s
+superposition there by a fixed question \(u\) to obtain \(v_u\). Put
+\[
+L_{Pi}=\sum_u q_i^P(u)\,
+\left\|(\omega_{v_u}-\omega_{v_{b_0t}})|_{M_P'}\right\|,\qquad
+B=\sqrt{24H_0/(n-j)}.
+\]
+
+For a fixed residual string of \(P\), omitting \(P\)'s projection gives the same
+functional of mass \(\le 1\) on \(M_P'\), independently of that string. Reinserting the
+commuting projection decreases this functional. On \(M_P'\) the coherent sum is the
+mixture by local label orthogonality. The product marginal bound gives
+\(\sum_i L_{Pi}^2\le 24r_t^2\ln(1/r_t)\). Concavity over at most \(32^j\) slots and
+averaging give \(\mathbb E\sum_t r_t\ln(1/r_t)\le p_jH_0\). Cauchy--Schwarz with weights
+\(r_t\) thus gives \(\mathbb E_{b_0,i}\sum_t L_{Pi}\le p_j B\) for uniform \(i\)
+outside.
+
+Now omit the component label at \(i\) and keep the rest fixed. Denote by \(v_{xyz}\) the
+vector with all three \(i\) labels fixed. Let \(v_0\) be the square-root superposition
+of \(v_{xy\ast}\) with law \(q\), \(v_x\) the superposition over \(y\) only, \(v'_y\)
+that over \(x\) only. On the free component local motion gives \(U_x,V_y\) taking
+\(v_0\) toward \(v_x,v'_y\) with average squared errors \(\le 2L_A,2L_B\) using private
+flags. Since \(U_x\) preserves column labels,
+\(\|U_x v_0-v_x\|^2=\mathbb E_y\|U_x v'_y-v_{xy\ast}\|^2\). Inserting \(U_x v'_y\)
+bounds the mean squared error for \(U_x V_y\) by \(4(L_A+L_B)\).
+
+On the fixed component move \((v_{xy\ast}+\sqrt{3}\,v_{xy,(x,y)})/2\) separately toward
+its two question vectors by exterior unitaries \(T_0,T_1\). The squared errors satisfy
+\((e_0+3e_1)/4\le 2L_E(x,y)\). Thus \(W_{xy}=T_1T_0^{*}\) moves the erased vector to the
+shown one with squared error \(\le 2(e_0+e_1)\le 16L_E(x,y)\). Set \(W_{\ast}=1\). All
+three players' moves commute. Form weighted direct sums \(u\) and \(v\) of
+\(U_x V_y W_z v_0\) and \(v_{xyz}\) over actual questions and remaining data with
+square-root probability weights and over \(t\). The error before averaging is at most
+\(8(L_A+L_B)+16\mathbb E_{xy}L_E(x,y)\) since showing occurs half the time. Restoring
+the component probabilities costs factors \(3\) and \(3/2\) respectively. Hence
+\[
+\|v\|^2=p_j,\qquad \|u-v\|^2\le 72p_j B\le p_j\Delta/64.
+\]
+
+Indeed \(H_0/(n-j)\le 2\cdot 10^{-11}\Delta^2\). Let \(J\) be the projection onto
+extra-coordinate failure with the actual questions and controlled measurements. Then
+\(\|Jv\|^2=p_j-p_{j+1}\). For each fixed remaining datum, the strategy starting at
+\(v_0\) depends only on each player's own new question. The homogeneous one-play gap
+implies
+\[
+\sqrt{\Delta p_j}(1-\sqrt{\Delta}/8)\le\|Ju\|\le \|Jv\|+\|u-v\|\le\sqrt{\Delta p_j}/4,
+\]
+a contradiction. Thus winning all \(n\) in this game has mass
+\(\le\exp(-\gamma\Delta n/128)\).
+
+\paragraph{Restoring public questions.}
+
+To remove erasures, for effect families commuting across families put
+\(T=\mathbb E_u A_u E'_u\), \(A=\mathbb E_u A_u\), \(C=\mathbb E_u E'_u\), with the
+prime denoting the second family. Then \(T\le A,C\) and \(A,C\) commute. The block with
+diagonal \(A+\eta 1,C+\eta 1\) and off-diagonal \(T\) is positive by subtracting the
+all-\(T\) block. Its Schur complement gives \(T(A+\eta 1)^{-1}T\le C+\eta 1\). Conjugate
+by \((A+\eta 1)^{-1/2}\), take the monotone square root and undo the conjugation. As
+\(\eta\) decreases to zero, \(T\le\sqrt{AC}\). Monotonicity follows by integrating
+\(x/(x+r)\) against \(dr/(\pi\sqrt{r})\) and using order reversal of inversion. Thus
+\(\mu(T)^2\le\mu(1)\mu(AC)\) for any positive \(\mu\). \(AC\) uses independent index
+copies.
+
+From success mass \(p\) with full disclosure, draw the shown set independently and
+require guesses only there, keeping agreement everywhere. Fix the shown rows, all
+columns and the column answer \(b\) at its original weight. On the other players use
+\(\mu(D)=\varphi(B_b D)\), independent of missing rows. Apply the last inequality to row
+agreement and the guess of the \emph{column} intersections on shown coordinates.
+Cauchy--Schwarz over the fixed data, whose \(\mu(1)\) weights sum to one, gives mass
+\(\ge p^2\) if the guesser alone resamples missing rows. On agreement the target equals
+the row intersections. Fix shown columns, all rows and the row answer, absorbing the
+first resampling into the guesser's POVM. Repeat for missing columns. The resulting
+legal hidden-question strategy has mass \(\ge p^4\). Taking fourth roots gives the bound \(\exp(-cn)\).
+
+\subsection{Extraction on a normal exterior}\label{sec:extraction}
+
+For positive normal blocks \(a_X\) indexed by binary \(s_0\)-square matrices let
+\(a=\sum a_X\), \(p=a(1)\le 1\), and \(G=\sup\sum_X a_X(M_X)\) over POVMs. For fresh
+independent \(R,u\) as above,
+\begin{equation}\label{eq:extract}
+\frac12\,\mathbb E_{R,u}\sum_y
+\left\|\sum_X\bigl(\mathbf 1[RXu=y]-2^{-b}\bigr)a_X\right\|
+\le \frac12\sqrt{p\,2^b\bigl(2^{2s_0r}G+2^{-r}p\bigr)}.
+\end{equation}
+
+Discard zero mass and compress to the support of \(a\), which loses no block by
+Cauchy--Schwarz. In the faithful normal cyclic representation of that corner with cyclic
+separating vector \(\psi\) of squared norm \(p\), the dominated-form construction above
+gives \(C_X\ge 0\) in the commutant with \(\sum C_X=1\) and
+\(a_X(T)=\langle\psi,C_X T\psi\rangle\). Use the Tomita--Takesaki theorem for a cyclic
+separating vector~\cite{takesaki}, with modular conjugation \(J\) and operator
+\(\nabla\). The identities needed are \(J\psi=\psi\), \(JM'J=M\),
+\(\nabla^{-1/2}C_X\psi=JC_X\psi\) and \(\nabla^{1/2}T\psi=JT\psi\) for self-adjoint
+\(T\) in \(M\). To see the domains explicitly, the closure of the map
+\(T\psi\mapsto T^*\psi\) on \(M\psi\) is \(J\nabla^{1/2}\).
+The corresponding map on \(M'\psi\) closes to \(J\nabla^{-1/2}\).
+Applying these formulas to the self-adjoint elements above and using
+\(J^2=1\) gives the two half-power identities. No tracial state is
+assumed.
+
+Set \(D_X=JC_XJ\), \(f_X=\nabla^{-1/4}C_X\psi\). The \(D_X\) form a POVM, transported
+back to the corner and completed on its complement. Spectral calculus gives
+\[
+\begin{aligned}
+&\langle f_X,f_Z\rangle=a_X(D_Z)\ge 0,\qquad
+\sum_X\|f_X\|^2\le G,\qquad \sum_{X,Z}\langle f_X,f_Z\rangle=p,\\
+&\left\|\sum_X h_X a_X\right\|\le \sqrt p\,\left\|\sum_X h_X f_X\right\|
+\qquad\text{for real }h_X.
+\end{aligned}
+\]
+
+For the first identity,
+\[
+ \langle f_X,f_Z\rangle
+ =\langle C_X\psi,\nabla^{-1/2}C_Z\psi\rangle
+ =\langle C_X\psi,D_Z\psi\rangle=a_X(D_Z).
+\]
+The diagonal sum is a guessing probability for the measurement
+\((D_X)_X\). Summing all pairs uses \(\sum_Z D_Z=1\). For the last
+inequality take a self-adjoint contraction \(T\) and pair
+\(\sum_X h_X f_X\) with \(\nabla^{1/4}T\psi\). Moving the quarter
+power across the inner product gives \(\sum_X h_X a_X(T)\).
+By Cauchy--Schwarz the absolute pairing is bounded by the product of the
+two norms. The squared norm of \(\nabla^{1/4}T\psi\) is at most
+\(\|T\psi\|\,\|\nabla^{1/2}T\psi\|\le p\). Spectral cutoffs \([1/L,L]\) justify the
+pairing by the half-power domain identities. These cutoffs leave the dimension
+unrestricted.
+
+For rank \(j\) of \(X+Z\), collision probability is \(2^{-b}+(1-2^{-b})2^{-j}\) by first
+testing \((X+Z)u=0\). In the centered sum of squared vector norms the coefficient of
+\(\langle f_X,f_Z\rangle\) is the excess above \(2^{-b}\). High ranks \(j\ge r\)
+contribute \(\le 2^{-r} p\) by nonnegativity. For fixed difference \(U\),
+\(\sum_X\langle f_X,f_{X+U}\rangle\le G\) by translation and Cauchy--Schwarz. At most
+\(2^{2s_0r}\) matrices have rank below \(r\) by factorization through \(r\) columns.
+In detail, let \(g_y=\sum_X(\mathbf 1[RXu=y]-2^{-b})f_X\).
+The centered expansion just bounded gives
+\[
+ \mathbb E_{R,u}\sum_y\|g_y\|^2
+ =\sum_{X,Z}\bigl(\Pr[RXu=RZu]-2^{-b}\bigr)
+      \langle f_X,f_Z\rangle
+ \le 2^{2s_0r}G+2^{-r}p.
+\]
+The predual norm bound contributes a factor \(\sqrt p\).
+Cauchy--Schwarz over choices and \(2^b\) outputs proves~\eqref{eq:extract}.
+
+\subsection{Joint pad replacement in a bank of ports}\label{sec:replacement}
+
+At the first eligible transfer guard \(F\) replace each pad on edges inside \(H\) by
+shared independent uniform bits before projection onto \(H^{+}\). Other keys stay
+actual. The total cost per slot is
+\begin{equation}\label{eq:pads}
+\varepsilon_{\mathrm{pad}}=2E_0(n+h)\,4^{-2\lambda}+2E_0\,2^{-\lambda}.
+\end{equation}
+
+Couple ternary draws to unlimited tapes, charging the first exhaustion once per affected
+letter. Telescope over edges. For the current edge \(i,j\) the two experiments are
+identical on paths requesting either endpoint before the cut, including the reports. On
+the difference submap stop before answering such a request. Retain all inputs as passive
+labels. On paths surviving, only the current slot's designated two ports are excluded
+from the exterior. No other call reads their stored answers. Along a path fixing the
+exterior controls, local bimodularity and retirement allow one to pull all exterior
+actions back to effects on that exterior, even for measurements that took place before
+this slot was named by the caller. In particular other slot ports at the \emph{same}
+controller commute with the target ports. A choice never to invoke the slot can simply
+be discarded. It is illegitimate to condition on the bank's complete classical contents
+in this argument.
+
+Fix independent nontarget questions, target test pattern and test questions, and
+independent public coins. The target square questions remain uniform. Coarse-grain the
+two joint measurements to the target square answers. The preceding guessing bound
+applies. Unequal words passing a fresh tag have mass \(\le 2^{-\lambda}\) by independent
+rows, dropping later selection. On equal words enlarge the exterior by all disclosures
+through tagging, nontarget extraction choices and the two endpoints' nontarget short
+images. A guessing procedure for this enlarged data can be bounded by summing over
+hardwired guesses of the answer-dependent fields. Test signs, products and fixed flags
+fit in \(J_0\), and images in \(J_1\). For each guessed list, after fixing the target
+questions pull the remaining strategy, including all other disclosures and requests,
+back to an exterior sub-POVM. Complete by a default guess. Dropping the guessed-list
+correctness and other restrictions except target agreement only increases positive mass.
+Therefore \(G\le 2^{J_0+J_1}\exp(-cn)\). No exterior private state is guessed.
+
+The fresh target choices \(R,u\) are independent at this comparison.
+By the parameter inequality,
+\(2^{2s_0r}G\le 2^{-b-2\lambda}\) and \(2^{-r}p\le 2^{-b-2\lambda-4}\).
+Apply~\eqref{eq:extract}, giving \(\le 2^{-\lambda}\) by the parameters. Target images
+never need to be reported on this submap. For other edges their short images suffice
+even if a faulty peer's extraction choice arrives after it has seen the target choices.
+For this edge both senders remain honest through installation, or the change is the
+identity. The earlier or later exposure of an outside controller changes none of these
+facts. Post-cut a report can contain the entire unspent key. The remainder is a common
+normal continuation. Summation proves~\eqref{eq:pads}. For many slots one may do all pad
+changes first, including under live interleaving. Previously replaced pads are fresh
+independent variables on their own paths. No free operator access to another party's
+stored target record is used. This proof handles correlations between calls without a
+product-state assumption.
+
+\section{Physical transfers and the computational assumption}\label{sec:positions}
+
+All modular arithmetic here is over \(\mathbb Z/q\mathbb Z\). Let \(\lambda\ge 2\),
+\[
+\begin{aligned}
+q&=2^{\lceil\log_2(\lambda^5)\rceil},\qquad B_q=\log_2 q,\qquad
+M=(\lambda+1)B_q+2\lambda,\\
+L&=M(\lambda+1)B_q,\qquad u_0=\lceil\lambda^{1/4}\rceil,\qquad K_0=64u_0,\\
+D_r&=\text{least power of two at least }256K_0 M,\\
+Q_z&=\text{greatest power of two at most }q/(8u_0).
+\end{aligned}
+\]
+
+Assume that every admissible polynomial-size quantum test has negligible binary
+advantage in the decisional LWE experiment for uniform \(A\) of shape \(M\) by
+\(\lambda\) and either \(As+e\) with uniform \(s\) and independent integer errors
+proportional to \(\exp(-\pi j^2/\lambda^2)\), or an independent uniform column. Advice
+is as in Section~\ref{sec:results}. In the implementation truncate to
+\(|j|\le\lambda^2\) and use a public dyadic approximation. For example, approximate the
+normalized truncated probabilities to absolute error
+\(2^{-(4\lambda+\lceil\log_2(2\lambda^2+1)\rceil+4)}\) and round down conservative lower
+bounds to that grid, assigning leftover mass to zero. This is polynomial by range
+reduction and the exponential series, and costs \(\le 2^{-4\lambda}\) per error on the
+truncated law. The two omitted tails together have mass
+\(\le 2\exp(-\pi\lambda^2)/(1-\exp(-2\pi))\). Let \(\varepsilon_L\) denote the supremum
+binary advantage for the \emph{implemented} single-column laws at \(P^{*}\). It is bounded
+by the assumed advantage plus \(M\) times these two errors. Witness secrets for a fresh
+column are sampled only by its generator. All residues have canonical \(B_q\)-bit
+serialization. Use a common exceptional abort for finite small parameters where \(Q_z\)
+is undefined or either decoding inequality below fails, and bound error by one there.
+
+A physical transfer has sender \(S\) and receiver \(T\). Its desired record is \((p,d)\)
+at \(S\), \((v,t)\) at \(T\) with \(p+t=dv\). First produce a public matrix
+\([A\mid c_0]\) by Section~\ref{sec:serial} or Section~\ref{sec:register}. Then do
+exactly the following, using a separate masked packet each way, XOR with successive key
+locations, explicit framing and disjoint one-use addresses.
+
+\begin{enumerate}
+\item \(T\) chooses \(v\) fair, \(b_v=As+e\) fresh with this \(A\), \(b_{1-v}=c_0-b_v\),
+and sends \(b_0\). Keep \(v\) and the selected secret for decoding.
+
+\item \(S\) recovers \(b_0,b_1\), draws independent fair \(m_0,m_1\) and sends both
+ciphertexts in one packet. For each index \(j\) independently form
+\[
+(\alpha_j,w_j)=(A^{\mathsf T}r_0,\ b_j^{\mathsf T}r_0+z+(q/2)m_j).
+\]
+
+The vector \(r_0\) is the sum of \(u_0\) independent uniform boxes
+\(\{0,\ldots,D_r-1\}^{M}\) and \(z\) the sum of \(u_0\) independent uniforms
+\(\{0,\ldots,Q_z-1\}\). Erase private encryption coins, columns and packet scratch in
+this send, keeping \(p=m_0\), \(d=m_0+m_1\).
+
+\item \(T\) takes the nearer of \(0,q/2\) to \(w_v-s^{\mathsf T}\alpha_v\) in cyclic
+distance with specified ties to zero, giving \(t\). Retain \((v,t)\) only. Check exact
+lengths with no validity feedback on decoded bits. Erase secrets and private scratch.
+Honest deviation is at most \(u_0M(D_r-1)\lambda^2+u_0(Q_z-1)<q/4\) eventually, since
+the first term is \(O(\lambda^{9/2}\log^2\lambda)\) and the second below \(q/8\).
+\end{enumerate}
+
+One serial window begins after its guard just before the first setup move and includes
+the final packet installation \emph{and} processing and erasures at both endpoints. A
+\texttt{PAD} processing round closes it before the next position. At any intervening
+corruption update roles for subsequent windows only. At the first new corruption
+anywhere within this one, end any programming as specified below. A malformed filled
+field stops the endpoint with no live record. A party missing the guard sends only
+inactive fields. Positions are disjoint even across edges in a call. No honest
+nonendpoint has a contingent action in this window. Assign corruptions between windows
+before selecting the next roles. A preposted corrupt field is used only in its indicated
+installed slot.
+
+After the changes in Sections~\ref{sec:matrix}--\ref{sec:register}, at an eligible
+registration boundary an uninterrupted, completed position, including an initially mixed
+position whose honest endpoint survives, has the following law relative to fixed history
+and retained simulation labels.
+
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Surviving sides & Free data & Remaining relation\\
+\midrule
+Both & \(p,d,v\) fair and independent & \(t=p+dv\)\\
+Only \(T\) & \(v\) fair & \(t=a+b'v\) for fixed \(a,b'\)\\
+Only \(S\) & \(d\) fair & \(p=w+jd\) for fixed \(w,j\)\\
+Neither & None needed & None\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+We establish the table before using it. Positions that lose secrecy during a window are
+treated as fixed in Section~\ref{sec:preprocessing}.
+
+\section{Two changes of the public matrix law}\label{sec:matrix}
+
+\textbf{\(S\) honest, \(T\) corrupt.} Starting with a uniform matrix target, draw its
+first \(M-1\) rows uniformly and make its last row a random binary subset sum of those
+rows plus \(q/2\) in the last coordinate. This costs
+\[
+\delta_{\mathrm{rel}}=\tfrac12\sqrt{q^{\lambda+1}\,2^{-(M-1)}}.
+\]
+
+For a uniform matrix of \(a\) rows in a group of \(V=q^{\lambda+1}\) outputs, two
+distinct subsets have uniform difference because one coefficient is a unit. Expected
+collision probability is \(2^{-a}+(1-2^{-a})/V\). Subtract \(1/V\) and use
+Cauchy--Schwarz over outputs then matrices to bound mean variation to uniform by
+\(\tfrac12\sqrt{V\,2^{-a}}\). This also bounds the joint distribution including the
+previous rows.
+
+Keep \(h_0=(-\mathrm{subset},1)\), so \(h_0^{\mathsf T}A=0\) and
+\(h_0^{\mathsf T}c_0=q/2\). For an installed well-sized \(b_0\), mark a column \(b\) if
+some odd \(l\) with \(1\le |l|<K_0\) satisfies \(|l h_0^{\mathsf T}b|_q<q/(16K_0)\),
+using cyclic distance. Two marks with witnesses \(l,l'\) imply
+\(|ll' h_0^{\mathsf T}c_0|_q<q/8\), impossible by oddness. Choose the marked index \(j\)
+or zero if none. If uninterrupted through encryption, encrypt zero at \(1-j\) while
+retaining the original private label. This costs at most
+\(\delta_{\mathrm{loss}}=q\,2^{-u_0}\).
+
+Indeed for one box \(R\) and an unmarked column consider the array
+\(f_l(u)=\mathbb E_R\,\mathbf{1}[A^{\mathsf T}R=u]\exp(2\pi i l b^{\mathsf T}R/q)\). Its
+sum norm is \(\le 1\). Translating \(R\) by \(h_0\) preserves the first component and
+multiplies the array by a phase. The box sum-norm change is \(\le 2M/D_r\) by a
+coordinate telescope. For small odd \(l\) the phase distance from one is at least
+\(4|l h_0^{\mathsf T}b|_q/q\ge 1/(4K_0)\), hence \(\|f_l\|_1\le 8K_0M/D_r\le 1/2\).
+Convolution gives \(\le 2^{-u_0}\). For centered odd frequencies \(|l|\ge K_0\) the
+geometric sum for each noise summand has modulus \(\le q/(2Q_z|l|)\le 8u_0/|l|\le 1/8\).
+The plaintext shift negates odd frequencies and preserves even ones. Fourier inversion
+in the last coordinate, summing over both components and halving, gives the displayed
+bound. This comparison is pointwise for every fixed received column, labels and external
+state. No encryption coins survive the send. The history can now depend on \(w=m_j\),
+with \(d\) still fair and \(p=w+jd\). Earlier interruption means literal encryption with
+the actual matrix. Later exposure gets the saved labels.
+
+\textbf{\(T\) honest, \(S\) corrupt.} With a uniform matrix target, privately plan
+\(v,s,e\) and a uniform opposite column, constructing \(c_0\) as the sum of that column
+and \(As+e\). This is an exact change of variables because conditional on the entire
+uniform target the plan \(v,s,e\) is fresh. Discard the plan upon interruption before
+sending \(b_0\) and draw anew at the actual send if needed. Now change the other column
+to an independent implemented LWE column with the same \(A\), at cost \(\varepsilon_L\).
+A reduction forms the target from its own selected column and the fresh challenge
+column. It needs only the selected secret through all reports, decoding and erasure, and
+can discard the plan for every incomplete target. It runs the literal continuation up to
+and beyond the affected record, without computing a counterfactual decryption. After
+this comparison the simulator generates both secrets. For uninterrupted positions decode
+\emph{both} entries by the total decoder, retaining \(t_0,t_1\) as labels.
+Exchangeability gives the same joint law of the ordered columns and secrets for either
+\(v\). Neither the incoming ciphertext nor any pre-exposure exterior operation sees
+\(v\). Thus \(a=t_0\), \(b'=t_0+t_1\) gives the required law. If interrupted after
+sending, use the actual selected record. Only a simulator's private unused labels ever
+require the second secret.
+
+\section{Closed serial coin production for Theorem A}\label{sec:serial}
+
+Let \(J=32\lambda\), \(L_H=M(\lambda+J)B_q\),
+\(S_H=q^{M\lambda+J\lambda}(2\lambda^2+1)^{MJ}\) and \(\beta_H=S_H^2\,2^{-L_H}\). \(S\)
+sends a uniform \(L_H\)-bit offset. \(T\) commits to a fair bit \(x\) by XORing \(x\)
+times this offset into the serialization of a uniform matrix and \(J\) fresh LWE columns
+under it. Reveal \(x\) and all randomness, verifying serialization, error ranges and
+dimensions. A uniform offset admits two opposite openings only if it is the XOR of two
+support elements, with probability \(\le\beta_H\). This is negligible since
+\(2\log_2 S_H/L_H\) tends to \(2(1/33+(32/33)(2/5))<1\). At any fixed prior offset two
+fresh commitment laws differ in any admissible binary reply test by
+\(\le 2J\varepsilon_L\), by changing the columns to uniform one by one and back for the
+opposite bit. Other columns are generated using the challenge matrix.
+
+The second commitment under \(K\) of shape \(M\) by \((\lambda+1)\) is a random binary
+subset sum of rows plus \(q/2\) times the bit in the final component. Open bit and
+subset and recompute. For \(K\) uniform the mean variation \(\delta(K)\) of the
+unshifted sum from uniform is \(\le\delta_0=2^{-\lambda-1}\) by
+Section~\ref{sec:matrix}. The shifts differ by \(\le 2\delta(K)\). For
+\(K=[A\mid As+e]\), subtract the secret inner product with the earlier components from
+the last and decode to the nearer of \(0,q/2\). Every valid opening yields that bit
+since \(M\lambda^2<q/4\) eventually. Define this decoder even for a sized string with no
+opening.
+
+For \(L\) sequential coins \(T\) commits under the offset, \(S\) replies a fresh fair
+bit, \(T\) opens. Check each opening and use the XORs to serialize \(K\). For \(L\) more
+coins \(S\) commits under \(K\), \(T\) replies and \(S\) opens to form \([A\mid c_0]\).
+Each commit, reply, opening and verification occupies its own round with
+endpoint-to-endpoint fields, inactive fields elsewhere. Public traffic is observable. On
+an honest side, keep just the opening data until opening and the public data needed to
+continue. No other honest reaction is needed between an honest commitment and
+determination of its reply.
+
+\textbf{Stopped circuit.} When the honest committer is being programmed, start at its
+turn, including preparation and any queues. Stop at the first of the following events.
+
+\begin{itemize}
+\item The reply becomes definitive at its \(F\), including a malformed or explicit
+failure entry.
+
+\item A definite application failure occurs.
+
+\item A new corruption request is issued, before its answer.
+\end{itemize}
+
+A terminal observation inside the move is handled by the closed driver of
+Section~\ref{sec:composition}. Save the terminal data, cease external actions and
+continue privately until the same stopping condition, with actual locked replies
+preserved and explicit invalid defaults for missing faulty entries. The observation
+itself is not a new reply. The finite response circuit includes this bookkeeping, so
+that the predicate always uses the definitive installed reply when there is one. Use a
+fixed internal bit for a failed or abandoned move. Record the distinct flag, pending
+request, transcript and work, including a saved view at a cut. An arrival or the first
+adversarial look at a commitment is not by itself a reply. Between here and installation
+all other honest steps of this mixed window are deterministic bookkeeping or padding. In
+particular no fresh ideal input, report, live device or external interaction must be
+inverted. On the selected branch answer a pending request \emph{once}, end programming
+and continue literally. A corruption between receipt and opening gets the actual unspent
+opening data. An installed bit can never be retroactively changed. If interruption
+permits a different delivered commitment, reply or opening, use the actual remaining
+records and mark this position affected. This is why stopping only at the next message
+would be insufficient.
+
+\paragraph{The stopped reflection.}
+
+For the reflection calculation~\cite{watrous}, append clean work by \(V\). Let \(U\) be
+the coherent move including generation of fair bit \(r\), the commitment and stopped
+response, with copies implementing classical dephasing. Let \(P_z\) test that \(r\) XOR
+internal reply equals an independent target \(z\). Put \(A_z=P_z UV\),
+\(G_z=A_z^{*} A_z\). If the two reply-one probabilities differ by at most \(2\eta\) on
+\emph{every} input, success is \((1\pm(p_1-p_0))/2\), hence \(\|G_z-1/2\|\le\eta\) by
+the finite matrix argument in Section~\ref{sec:results}. On a first failure apply
+\(U^{*}\), reflect by \(2VV^{*}-1\), reapply \(U\) and test. The resulting success and
+final failure operators are
+\[
+B_z=2A_z(1-G_z),\qquad F_z=(1-P_z)UV(1-2G_z).
+\]
+
+These follow by expanding \(U(2VV^{*}-1)U^{*}(1-P_z)UV\). Both \(\|B_z-A_z\|\) and
+\(\|F_z\|\) are \(\le 2\eta\). Substitute \(A_z\) for \(B_z\) in the successful map and
+drop final failure, which in the physical simulator uses a fixed legal total stop. On
+mass one, the half-norm cost is at most \(2\eta+2\eta^2\le 8\eta\) for \(\eta\le 1\) by
+contraction on the two sides of the state. For larger bounds use the trivial overall
+bound after averaging. This applies with spectators by ampliation. The comparison map
+has two copies of \(A_z\). Averaging with the target bit while retaining its label
+leaves exactly the honest classified blocks \(A_z\rho A_z^{*}\), including work and any
+request. Thus a uniform target vector can be programmed bit by bit while its unused
+suffix is independent uniform. Telescope with bounded physical continuations. The proof
+does not claim a near-conditional law for a rare chosen target.
+
+\begin{itemize}
+\item With honest \(S\) and corrupt \(T\) run the first dialogue literally. Except on
+the bad offset event, at each \emph{installed} commitment the only possible valid bit is
+fixed before \(S\)'s fresh reply. Any specified \(K\) prefix thus needs one of two
+replies per bit. By induction each full \(K\) on uninterrupted good paths has mass
+\(\le 2^{-L}\) even with selective exits. Integrating \(\delta(K)\) costs
+\(\le\delta_0+\beta_H\). Program the second dialogue at cost \(8L(\delta_0+\beta_H)\),
+then change its uniform target and encryption by Section~\ref{sec:matrix}. The
+target-law change precedes any use of the subset witness and covers incomplete dialogues
+too.
+
+\item With honest \(T\) and corrupt \(S\) program the first dialogue with
+\(\eta=J\varepsilon_L\), then change its uniform \(K\) target to an implemented LWE
+matrix at cost \(\varepsilon_L\). During this change keep the second dialogue literal,
+so no challenge secret is needed. With the new secret, while uninterrupted reply to each
+installed subset commitment with its decoded bit XOR the next independent uniform target
+bit. These replies are exactly fair and every valid opening gives the desired XOR.
+Discontinue on interruption. Apply the uniform-plan change and the single-column
+comparison of Section~\ref{sec:matrix}.
+\end{itemize}
+
+Both honest or both corrupt require no such programming. The bound per position is
+\begin{equation}\label{eq:coinA}
+\varepsilon_{\mathrm{pos},\mathrm{A}}=8L(\delta_0+\beta_H)+\delta_{\mathrm{rel}}+\delta_{\mathrm{loss}}+(8LJ+2)\varepsilon_L.
+\end{equation}
+
+Each forced bit takes at most two forward evaluations and one adjoint. Saved prior
+reports can be inputs, never calls inside a reversed operation. A final simulation
+failure can use a fixed legal ideal stop and arbitrary permitted simulated view. Its
+mass was charged above.
+
+\section{Receiver-triggered public randomness for Theorem B2}\label{sec:register}
+
+For every admitted name and physical position there is one local public register,
+initially empty. The designated transfer \emph{receiver \(T\) alone} can trigger it. On
+\(T\)'s first authenticated request sample an independent uniform \(L\)-bit string,
+store it irrevocably and publish its availability and value to both endpoints and the
+adversary. Subsequent reads return the same value. No one gets a preview, choice of
+value, reset, selective cancellation after sampling, private key or trapdoor. No request
+from \(S\), trusted ordering of network messages, or input to the setup from a device is
+needed. Missing activation leaves a read pending. The real resource is a collection of
+these registers. The target ideal call replaces the protocol including the local
+resource. The simulator supplies its adversarial interface. There is no independent
+global copy or receipt verifiable by unrelated protocols. This is a delayed local
+public-randomness setup. An externally fixed or prepublished global CRS would require
+another proof.
+
+In the first round of the guarded window \(T\) triggers the register on its turn, even
+for a padded position. The round uses all ordinary slots. An endpoint waits for the
+value before its next turn in that window. Other parties still send padding. A corrupt
+\(T\) can trigger any of its labels early, late or never. Interpret the register as
+\([A\mid c_0]\) and proceed directly to the two masked packets of
+Section~\ref{sec:positions}. There are no offsets, \(K\) matrices, commitments or
+opening loops in construction B.
+
+At the \emph{first request}, use the following causal simulator. Make no changes to a
+stored result on a later corruption.
+
+\begin{itemize}
+\item If \(T\) is already corrupt and \(S\) honest, use the first generator of
+Section~\ref{sec:matrix} and keep the short relation private. This may occur before
+\(S\) collects its stock. The target-law change is statistical on the whole string
+independently of all prior work. It remains so if the supplied string influences
+arbitrary later device or scheduling decisions. Only perform the unmarked-column
+substitution at an actual eligible encryption by a surviving \(S\) in an uninterrupted
+window. Its estimate is pointwise for every valid relation and installed reply. If \(S\)
+is lost before use, no such change is needed. A request by corrupt \(T\) between windows
+is not itself a corruption and consumes no interruption budget.
+
+\item If \(T\) is honest and \(S\) already corrupt, \(T\)'s trigger is necessarily in
+its own window \emph{after} stock retirement at all still honest parties. For an
+uninterrupted prefix use the second generator of Section~\ref{sec:matrix}, retaining the
+plan. If interrupted before its send use the literal fresh-choice rule. If this window
+was already interrupted at the trigger, one may instead draw a uniform string and run
+literally throughout. No later secret of an unselected challenge is needed in the
+reduction.
+
+\item If both are honest, use a true uniform string. A subsequent loss before the window
+closes is charged to this position. If both are corrupt simply give a true uniform
+string. If a corrupt \(T\) that entered the window honest requests only after its own
+loss, the position is already affected and can be run literally. A previously triggered
+label never draws a second string.
+\end{itemize}
+
+This covers changes of roles even at the trigger boundary by atomicity. In particular an
+early corrupt-triggered position can never subsequently need the honest-\(T\) generator.
+In the uniform-plan comparison the secret choices of \(T\) are independent of the entire
+uniform public target and hidden until its data send. The cost per position is
+\begin{equation}\label{eq:coinB}
+\varepsilon_{\mathrm{pos},\mathrm{B}}=\delta_{\mathrm{rel}}+\delta_{\mathrm{loss}}+\varepsilon_L.
+\end{equation}
+
+Each charged event occurs at most once for the tag. The coin is public and has no secret
+opening at an endpoint. The simulator may legally choose the simulated subroutine output
+on its adversarial interface. Both statistical changes and the computational change
+include arbitrary interleaved work of the permitted class. No live move is inverted.
+
+\section{From physical positions to authenticated preprocessing}\label{sec:preprocessing}
+
+\subsection{Interruptions and compression}\label{sec:compression}
+
+Use the table in Section~\ref{sec:positions} relative to retained labels, always summing
+subnormalized branches. For a pair initially honest, the public matrix dialogue has no
+dependence on the fresh transfer bits. Up to the first endpoint loss in a window, both
+ciphertext-bearing packets have independent uniform exterior laws by the two disjoint
+fresh pads of Section~\ref{sec:quantum}. On the submap discarding an endpoint request,
+the hidden values can be varied with the spent pad to keep the same packets. Both ends
+erase the spent locations and packet history by completion. Other-party reports contain
+none of these variables. Thus if both survive completion, \(p,d,v\) are independent
+fair. If a guard had disabled an endpoint that stays honest, the next successful cut is
+impossible with that party still honest. If a previously honest pair loses one side
+later, fixing \((v,t)\) leaves \(d\) fair and \(p=t+vd\), and fixing \((p,d)\) leaves
+\(v\) fair and \(t=p+dv\). These identities hold jointly across positions. Until their
+erasures the simulator uses literal records on paths with early endpoint exposure.
+
+Treat an interrupted initially mixed position and a position losing an initially honest
+endpoint inside the window as entirely fixed, including the surviving record. A late
+change of the masked packet after an honest transmission is included in this rule. If a
+third party alone was exposed on an honest pair the pad argument still applies. There
+are at most \(k-1\) such affected positions \emph{per call}, since the windows in that
+call are disjoint and each affected window consumes a distinct corruption. No affected
+position can have two surviving honest endpoints. One global corruption may affect
+several concurrent calls. No argument sums their interruptions against a single \(k-1\)
+budget.
+
+For each logical transfer allocate a disjoint \(k\) by \(k\) array of physical positions
+in its orientation. For a general \(g\) by \(g\) array use the following public
+compression, with format checks. At \(S\) send \(D_{ij}=d_{ij}+d_{i1}\) for \(j>1\) and
+put \(D_{i1}=0\), \(d_i=d_{i1}\), \(p_i=\sum_j p_{ij}\). At \(T\) set
+\[
+\begin{aligned}
+v_i&=\sum_j v_{ij},\qquad t_i=\sum_j(t_{ij}+D_{ij}v_{ij}),\\
+ G_i&=v_i+v_1,\qquad v=v_1,\qquad t=\sum_i t_i.
+\end{aligned}
+\]
+
+Send \(G_i\) for \(i>1\), \(G_1=0\). At \(S\) keep \(d=\sum_i d_i\) and
+\(p=\sum_i(p_i+G_i d_i)\). At the last corresponding local transition delete all
+components and private intermediates. Use a guard before registration.
+
+For two survivors \(p_i+t_i=d_i v_i\) and \(p+t=dv\). Given \(D,G\) the row bases remain
+independent fair, \(v\) remains fair, and one free \(p_{ij}\) makes \(p\) fair given
+those bits. For \(T\) alone fix affected entries and, per row, all but one unaffected
+free choice. Whatever \(D\) is installed, that pivot makes \(v_i\) fair and \(t_i\)
+affine in \(v_i\). \(G\) leaves one fair \(v\) and \(t\) affine in it. For \(S\) alone
+fix all but a wholly unaffected row, which exists since \(g=k\). The row differences
+leave its base fair, and any installed \(G\) gives \(p\) affine in the aggregate fair
+\(d\). Evaluate at zero and one to retain the coefficients. Hence the same table holds
+for logical transfers.
+
+For a loss between messages refine the analysis by fixing the entire lost component side
+of a previously honest pair, including erased parts, and its actual report. An honest
+\(D\) from \(S\) either fixes just differences at surviving \(S\) or was determined by
+the lost \(S\). An honest \(G\) from \(T\) either fixes just differences at surviving
+\(T\) or was determined by the lost \(T\). \(G\) uses no \(D\). If a lost sender's
+installed field differs from its saved field, the former is just an arbitrary
+coefficient in the surviving side's formula. If the lost side already computed an
+aggregate it is determined by its own fixed components and installed public fields. No
+surviving pivot is fixed by that report. For already mixed positions the labels of
+Sections~\ref{sec:positions}--\ref{sec:matrix} play the role of the fixed opposite side.
+Disjoint arrays admit these equal-weight changes simultaneously, preserving visible
+messages, requests, reports and the corresponding exterior operations. At the
+registration guard keep the fixed labels and regenerate the free coordinates for \(H\)
+before projecting actions. There is no need to condition a quantum state on a guessed
+transcript.
+
+\subsection{Tables, splits and affine openings}\label{sec:tables}
+
+One elementary owner bit \(x\) needs \(m=3\lambda\) logical transfers per verifier \(V\)
+distinct from owner \(U\), oriented \(V\) to \(U\). Send \(e=x+v\). At \(V\) use the
+\emph{installed} offset to form the table \(\tau(j)=p+(j+e)d\). The holder's tag is
+\(t\) for each transfer. In an honest pair it is \(\tau(x)\). Delete the separate choice
+copy once assigned. An opening sends the bit and all \(m\) tags in one attempt. Compare
+every entry and burn the table. No retry.
+
+At an honest verifier the effective bit of a corrupt holder is \(e+j\) for the fixed
+opposite choice \(j\) of the mixed law, with that entry fixed and the other
+independently fair. For an initially honest holder use its original \(v\), even if its
+outgoing \(e\) was changed after exposure. Changing the installed \(e\) reindexes the
+two entries. It does not give the holder the other entry. At a corrupt verifier the
+affine law gives the effective table for either bit via \(t=a+b'(x+e)\), using the
+holder's own saved \(e\). For two honest sides an equivalent sampling uses two
+independent fair table entries and a fair offset, selecting the tag by \(x\). If a
+verifier later leaves, retain its original table privately. These are translations of
+the logical table above.
+
+Assign each elementary bit at a verifier by majority of its \(m\) effective choices at
+completed storage, ties zero. Acceptance of the contrary bit requires at least
+\(\lceil m/2\rceil\) unseen independent tags. Their mass is
+\(\le 2^{-\lceil m/2\rceil}\) up to loss of that verifier. Until its one attempt these
+entries affect no public action or report. Even an honest send followed by a different
+first installed opening from a now corrupt holder reveals at most the original selected
+tags. There is only one installed verification, and the verifier never returns a second
+challenge for that table.
+
+For each local cell \(x\), independently per verifier store
+\(P=8\ell(F_{\mathrm{all}}+1)\) pairs \((r,r+x)\) with fresh \(r\), authenticating both
+elementary bits. Here \(\ell=16\lambda\) and \(F_{\mathrm{all}}\) is in
+Section~\ref{sec:error}. Assign the cell by majority of assigned pair XORs at storage,
+ties zero. For a global affine claim first echo its value, subtract the public constant,
+cancel repetitions and check empty support directly. For each verifier perform \(\ell\)
+separate trials.
+
+\begin{enumerate}
+\item The verifier chooses independently per included cell a uniform unspent pair.
+Sample by rejection from the next power of two with \(2\lambda\) attempts, failing on
+exhaustion. Send the indices. Both ends check purpose, support and freshness and reserve
+both sides irrevocably. A faulty changed list cannot make an honest party reuse a pair.
+
+\item The owner sends the two sums of the corresponding sides. Require their XOR equal
+to the claimed sum.
+
+\item After that installation the verifier sends a fresh fair common side bit. The owner
+opens only that side's bits and tags. Check the indicated sum and all tags. Retire both
+sides. Refusal or malformed data yields no further attempt. A mid-trial transfer of
+authority preserves the other side's prescribed state.
+\end{enumerate}
+
+At most \(\ell F_{\mathrm{all}}<P/8\) pairs per cell were used. For each cell the
+disagreement fraction \(f\) among remaining pairs with respect to the assigned cell is
+\(\le 4/7\). At fresh independent indices the XOR agrees with the assigned expression
+with probability \((1+\prod(1-2f))/2\ge 3/7\), since a negative product has a negative
+factor of magnitude \(\le 1/7\). If the claim is false, in that event at most one side
+can pass absent an elementary error. Each trial therefore has good acceptance mass
+\(\le 11/14\), giving \((11/14)^\ell\) per false proof by successive prefix bounds. A
+refusal or loss of the verifier before acceptance only removes paths. Fixing claims
+before lists and installing sums \emph{before} the fresh challenge prevents a
+late-corrupted owner from choosing which sums the still honest verifier checks after
+seeing its challenge.
+
+For honest proof sampling, fix the same history, tables, live indices, affine claim and
+exterior block. Unspent split masks are independent fair. On a valid nonempty support
+the left sum is fair and the other is determined. Each selected side is uniform in its
+parity class of size \(2^{\text{support size}-1}\), even for a challenge depending on
+both sums. Lookup supplies its tags. If cells change while keeping the claim true, their
+difference on the support has even parity. Preserve the opened side and change the mate
+by that difference. Before opening only the recorded sums constrain the split. Before
+sums all left entries are free. Translate each changed elementary bit's choice to
+preserve its offset. These bijections preserve each observed prefix and all verifier
+work at equal coin weight. A changed challenge after verifier corruption still induces
+only one honest side opening. Unseen work at a newly exposed owner is sampled from its
+saved outgoing messages, never from substitutes installed after that exposure.
+
+\subsection{Common registration and late installation}\label{sec:registration}
+
+For every global cell \(x\) store it and \(D=k\lambda\) auxiliary cells \(y_{jh}\) at
+the same owner, one per party \(j\) and repetition \(h\le\lambda\). An honest owner
+picks independent masks common across verifiers, with separate splits. No recursion for
+auxiliary cells. Finish every storage installation, local table formation and guard
+\emph{before} generating any challenge for that registration. Each \(j\) echoes
+\(\lambda\) fresh challenge bits \(c_{jh}\). The owner echoes \(z_{jh}=y_{jh}+c_{jh} x\)
+and proves that affine claim against every verifier. Only use a registered cell after
+the corresponding checks and guard.
+
+For two fixed distinct surviving verifiers with different assignments for \(x\),
+agreement on the accepted \(z\)'s forces the \(\lambda\) challenges of the first to be
+exactly the pairwise differences of their \(y\) assignments. Both assignments are fixed
+before those fresh bits. That verifier stays honest through acceptance, so its installed
+challenges cannot have been changed. Hence good acceptance with any disagreement costs
+at most \(k^2\,2^{-\lambda}\) per cell, excluding the earlier opening errors. For a
+surviving owner every surviving verifier has its true assignment by actual delivery. One
+surviving verifier suffices for an already corrupt owner. If the owner alone survives
+use its actual value. A common assignment persists under further losses. This reasoning
+does not infer that \emph{all} offsets sent in the round were immutable. If the owner
+was lost between its storage send and \(F\), make the possibly different assignments
+first and apply the challenge argument to precisely those. If a challenger left after
+sending, its challenge supplies no probability estimate. If a response sender left after
+sending, only the echoed and verified response is used.
+
+For an honest owner varying \(x\) by \(\delta\) changes \(y_{jh}\) by \(c_{jh}\delta\)
+to leave the public response unchanged. Before the response its fresh mask is free.
+Translate the local proofs as above. In particular an exposure of a verifier, with its
+stored offsets, tables, sums and challenge history, sees unchanged data. This argument
+fixes the whole visible history used by an adaptive strategy.
+
+\subsection{Producing valid hidden cells}\label{sec:hidden}
+
+Register one independent mask \(r\) for each input bit at its owner and one \(\rho\) per
+output occurrence at its recipient. For each AND use one local product per party and one
+correlation per ordered pair of different parties. For each output occurrence prepare a
+separate correlation per unordered pair in index orientation. All fields below are
+globally registered before being opened, and all global openings use echo, affine proofs
+and guards.
+
+\textbf{Local term.} Register main \(a,b,f=ab\) with \(a,b\) fair and \(D\) fresh trial
+triples \(u,w,g=uw\). After the respective registrations cycle through the \(k\)
+challengers \(\lambda\) times. A fresh echoed zero opens \(u,w,g\) and checks \(g=uw\).
+A one opens \(A=a+u\), \(B=b+w\) and checks by affine proof \(f+g+Bu+Aw+AB=0\). This is
+\(f+g+ab+uw\). At a fixed surviving verifier a false main product can pass at most one
+challenge for each fixed trial triple. Its own \(\lambda\) challenges cost
+\(\le 2^{-\lambda}\), hence \(k\,2^{-\lambda}\) per product. For honest generation a
+zero trial is fixed, and in a one trial \(u=A+a\), \(w=B+b\), \(g=uw\) invert the
+opening for any \(a,b\). The previous proof translations preserve the independent fair
+main pair.
+
+\textbf{Cross terms and output pairs.} Put \(s=\lambda+1\), \(N=s^3\). Allocate \(4N\)
+logical transfers of the desired orientation per correlation. Register each of the four
+fields as its owner's declaration. Then register at every party an independent
+\(4N\)-bit tape. Finish every tape registration before any opening. Open all tapes and
+XOR them. At a flag equal to one open and test \(p+t=dv\). Require at least \(N\)
+untested positions and retain the first \(N\). For honest parties shortage has
+probability \(\le\exp(-N/2)\) by the lower tail from mean \(2N\).
+
+At a fixed honest witness, fields owned by it are actual, others have its assignments.
+The witness tape is still uniform relative to other assigned tapes and fields before
+opening. Indeed the mask and split translations preserve every disclosure on changing
+its bits, fixing the tables on other owners' independent positions. A history in which
+this witness is lost before acceptance need not be counted. Thus passing with
+\(\ge\lambda\) false equations costs \(\le 2^{-\lambda}\) per witness since the XOR
+would have to miss every false position.
+
+A second check is needed for the hidden law. At a surviving \(T\) fix the opposite
+original \((p,d)\) or the mixed labels \((a,b')\). A defect means that the assigned
+sender pair at \(T\) differs. At least one value of the still free \(v\) detects it. At
+a surviving \(S\) fix the opposite original \((v,t)\) or mixed \((j,w)\). A different
+assigned receiver return at the same choice always fails, and at a changed choice the
+opposite entry is fair as \(d\) is fair. For a counterpart initially honest then lost
+one may fix its full original transfer side. Before testing, vary the surviving free
+bits, keeping these opposite records, verification tables and offsets fixed. Translate
+the surviving owner's registration masks, choices and proofs. These actions preserve
+every incoming field, prior report and control at the counterpart, even if it determined
+its declarations adaptively. The owner's checks of other fields use disjoint tables.
+Thus at completed tape registration the opposite assignments are fixed relative to
+independent free candidate bits and the owner's fresh hidden tape. In a completed test
+with no refusals each defect is tested and detected with probability at least \(1/4\)
+independently across fixed defective positions. Selective exits cannot increase the
+joint mass of good acceptance with \(\ge\lambda\) defects, bounded by \((3/4)^\lambda\)
+per surviving owner. The estimates use the original prefix weights throughout, without
+conditioning on passage.
+
+\textbf{Block comparison.} Arrange the \(N\) retained positions in \(s\) rows of \(s\)
+blocks of size \(s\). For each nonanchor \(i\) in a block with anchor 0 open
+\[
+\begin{aligned}
+D_i&=d_0+d_i, & G_i&=v_0+v_i,\\
+P_i&=p_0+p_i+G_i d_0, & Q_i&=t_0+t_i+D_i v_i.
+\end{aligned}
+\]
+
+Require \(P_i=Q_i\). Their sum is the XOR of the two equation errors. At a surviving
+witness fewer than \(\lambda\) errors leaves a correct member in every block, hence
+every passing equation is correct. Keep the anchors, apply the \(g=s\) array combination
+with all differences globally verified and register the four combined fields anew. Prove
+them equal to their affine formulas by opening each difference as zero. For an output
+pair also open the combined \(d,v\), register a copy of \(p\) at \(S\) and \(t+dv\) at
+\(T\) and prove both equalities using public \(d\). These are the same bit \(\zeta\).
+Both corrupt owners require only correctness of the verified equation.
+
+For two surviving owners, fixing the anchor \(p_0,d_0,v_0\), the nonanchor triple maps
+bijectively to \(D_i,G_i,P_i\) with inverse \(d_i=d_0+D_i\), \(v_i=v_0+G_i\),
+\(p_i=p_0+P_i+G_i d_0\). \(Q_i\) duplicates \(P_i\). Hence the anchors retain their
+product law and array compression gives the honest triple. Opening \(d,v\) leaves a free
+\(\zeta\) in the output case.
+
+For one surviving owner mark blocks containing any defect and fix them, fewer than
+\(\lambda\). In an unmarked block at \(T\), \(G_i\) fixes differences of \(v\) and
+\(Q_i=P_i\) is already determined by the opposite record and those differences. At
+\(S\), use \(p_i=t_i+d_i v_i\) for the fixed opposite side. Only differences \(D_i\) of
+free \(d\)'s matter because \(P_i=Q_i\) is determined by that side and \(D_i\). Every
+row has an unmarked block and some row has no marks. Apply the two pivot arguments
+above. The verified combined equation makes the resulting affine law exactly the one
+fixed by the \emph{assigned aggregate} of the opposite owner. For a mixed output pair
+the corrupt assignment determines \(\zeta\).
+
+\subsection{Joint law immediately before masked inputs}\label{sec:joint}
+
+Delete all auxiliary consistency masks, spent split pairs and tables, tapes, raw and
+intermediate transfers, temporary products, test scratch, remaining transport keys and
+superseded copies in a processing round. Keep input and output masks, local main
+triples, compressed gate correlations, output \(\zeta\) copies and, for those cells,
+unspent split pairs and selected tags at holders and unspent tables at verifiers. Keep
+the original input, public data, counters and status. No deleted separate choice can
+hide \(v=x+e\) when those two bits are known.
+
+At the following guard cut if eligible use \(H\) \emph{before} projection to \(H^{+}\).
+Test the good restrictions only at witnesses now in \(H\). They are correct elementary
+and affine acceptances, common assignments consistent with surviving owners, valid main
+products, fewer than \(\lambda\) false candidate equations at each witness per
+correlation and fewer than \(\lambda\) opposite-record defects at each surviving owner.
+Prior bounds charge their violation even with adaptive selection. The simulator knows
+these restrictions from its input-free generation and retained labels.
+
+Fix history, exterior block, corrupt assignments, honest verifier tables and effective
+tables needed for lost verifiers. On this good mass the honest \(r,\rho\) and main
+\(a,b\) are jointly independent fair, \(f=ab\). Gate correlations have the product table
+of Section~\ref{sec:positions} with opposite assigned records in mixed cases. Output
+edges between surviving owners are independent fair and mixed ones fixed. Given these
+cells the remaining split masks at honest holders are fresh with tags from the fixed
+tables.
+
+To verify the assertion simultaneously, refine by lost original sides, tested
+coordinates, tapes, marked blocks and nonpivot coordinates. In a two-owner block use the
+inverse above. In a mixed block vary the surviving pivot, preserving differences,
+equation status and defect classification. At array level fix all fiber coordinates
+except the pivots giving the desired aggregates. For output pairs keep opened \(d,v\)
+fixed. Recompute combined cells and trial triples. Translate each changed honest cell's
+consistency masks and its splits in history order. Leave every opened side fixed, adjust
+its mate, preserve both sums, and choose unspent left masks independently. Translate the
+holder choices to keep every original \(e\) and select the tags in the unchanged tables.
+Each of these changes is invertible on the corresponding independent coins with equal
+weight. The change never alters a surviving witness's good restriction. Earlier lost
+witnesses' private records that were reported are unchanged. In particular no
+conditioning on absence of an error at a departed witness is needed. Every public field
+and report is the same, so the exterior strategy applies the same operation on each
+branch. Summing the refinements proves the joint law. The simulator can discard the free
+coordinates now and sample them as needed. In the online phase it need not recognize a
+bad elementary opening at a table with deleted history to run the real check. It has the
+live verifier table, and at every dependent use it can compare a corrupt owner's
+accepted affine claim with the nominal expression on that owner's reconstructed cells.
+The elementary and split bounds after the cut are measured on the physical,
+pre-resampling experiment up to the first relevant bad use. No independence assertion
+about unused tags conditioned on a simulator's full hidden table is necessary. A split
+guard may cause an immediate erasure in a following turn, but until that turn an
+exposure still gets the full live record. With no eligible action continue the actual
+input-free stops and reports.
+
+\section{Circuit evaluation and adaptive reports}\label{sec:application}
+
+\textbf{Input cut.} Each owner broadcasts by the echo rule \(E=x+r\) for each bit. No
+proof of \(x\) is required. For a first honest send draw \(E\) fair and record the
+\emph{sent} value. At exposure obtain \(x\) and set \(r=x+E\) for that send, drawing
+\(r\) fair for an unused bit. An owner corrupted before \(F\) may induce a different
+\emph{accepted} value \(E'\). The simulator keeps the original report and makes no
+assumption that \(E'+r=x\). At the eligible guard \(F\) after all echoes take the common
+accepted values at \(H\) and submit exactly \(E'+r\) for the then corrupt coordinates
+using their fixed assignments. An owner still honest at that cut contributed its
+original \(x\). If there is no eligible cut stop before evaluation. The cut is before
+any subsequent adaptive loss, including loss before a clearing party's turn. Never
+resubmit a coordinate. The simulator receives the prescribed lists of the corrupt
+parties there and later lists on new corruptions.
+
+\textbf{Wire algorithm.} Use the accepted \(E\) plus the stored \(r\) at the input's
+owner, zero elsewhere. Place constants at party 1. Each wire share is a public affine
+expression in that party's cells. XOR adds expressions and cancels repetitions. For each
+AND with inputs \(\sum x_i\) and \(\sum y_i\) process all ordered terms in a fixed
+order. Use fresh material, globally open each disclosure by echo and affine proofs, and
+guard dependent use.
+
+\begin{itemize}
+\item At \(i=j\) open \(A=x_i+a\) and then \(B=y_i+b\). Add \(f+Ba+Ab+AB\) at \(i\).
+
+\item For \(i\ne j\) use the correlation from \(i\) to \(j\). Open \(A=x_i+d\), then
+\(B=y_j+v\). Add \(p+Bd+AB\) at \(i\) and \(t+Av\) at \(j\).
+\end{itemize}
+
+The first expression is \((a+A)(b+B)\) and the second pair sums to \((d+A)(v+B)\).
+Consequently on accepted assigned values induction in the circuit gives the specified
+function of the single submitted vector. An unverified claim is never used to justify a
+later calculation. Check a corrupt opening with the actual tables, counting any false
+acceptance against Section~\ref{sec:preprocessing}. A surviving verifier of a now
+corrupt owner retains that owner's earlier assignment.
+
+\textbf{Reconstructing exposures.} Until output preparation, on each first honest gate
+disclosure choose a fair bit, fixing the saved send. A surviving application uses the
+verified value. A malformed or split prefix is followed through its actual checks and
+erasures. To reconstruct a newly exposed party, determine input masks, then traverse
+terms in circuit order with its own earlier shares, public coefficients and accepted
+openings.
+
+\begin{enumerate}
+\item For a diagonal term set \(a=A+x_i\) and \(b=B+y_i\) when the respective send
+occurred, and independently sample unused coordinates fair. Put \(f=ab\).
+
+\item For \(S\) set \(d=A+x_i\) if sent, otherwise sample it fair. With a fixed peer put
+\(p=t+dv\). With a free peer choose \(p\) fair and retain the affine relation for that
+peer.
+
+\item For \(T\) set \(v=B+y_j\) if sent, otherwise sample it fair. With a fixed peer put
+\(t=p+dv\). With a free peer choose \(t\) fair and fix the affine relation for that
+peer.
+\end{enumerate}
+
+A constrained field in these rules refers to its \emph{own} saved honest message. If no
+send occurred for a term, there is no need to know the corresponding future share. With
+two free sides, replacing each used \(d,v\) by \(A,B\) is triangular with unique inverse
+given earlier shares. Conditional on \(d,v\) the map \(p\mapsto t=p+dv\) is a
+permutation. Thus even between sends, either first exposed \(p\) or \(t\) is fair
+regardless of any already used peer mask. With a fixed peer precisely the unexposed mask
+is free. The local case is the same coordinate translation. For every earlier sharing
+each new fair disclosure has the same weight. Inducting in term order, then using the
+fixed-history proof sampling of Section~\ref{sec:preprocessing}, proves the joint
+conditional law without requiring independent wire shares.
+
+During checks log actual indices, sums, challenges, openings and retirements. Simulate
+an honest proof by fair left sum, determined right sum and a uniform vector in the
+challenged parity class with table tags. For any still-live split on exposure keep an
+already transmitted side and add the cells for its mate. With sums only choose all but
+the last left bit freely, impose its parity on the last and obtain the right side from
+the cells. Before sums choose all freely. Report actual verifier tables and checks,
+respecting the erasure point. If the verifier went first its tables still agree with
+every later tag and inferred \(v\). Before output preparation a new exposure fixes its
+output masks independently and all as yet free edges to still honest vertices
+independently, keeping both copies consistent. After failure never disclose erased
+records. For nominal future calculations the simulator can still sample the hidden cells
+internally when it obtains the corresponding original input.
+
+\textbf{Private output.} For each occurrence with recipient \(R_0\) and shares \(w_i\),
+in party order globally open
+\begin{equation}\label{eq:output}
+Z_i=w_i+\sum_{j\ne i}\zeta_{ij}+\mathbf 1[i=R_0]\rho.
+\end{equation}
+
+At the final guard a clearing \(R_0\) adds \(\rho\) to \(\sum Z_i\). Each edge occurs
+twice so this is the prescribed bit. Emit the complete list or abort on the final turn,
+erase all protocol work of the slot and retain the private delivered result. No
+expected-output test is made. A later corruption receives only the specified remaining
+state.
+
+Prepare nominal vectors once, at the eligible guard before \emph{any} output opening,
+including for parties that will miss a current guard. Let \(H\) be then honest and \(C\)
+its complement. The simulator knows nominal \(Z_C\) from assigned shares and incident
+edges. For each occurrence independently, if \(R_0\in C\), take \(Y\) from its
+prescribed list and choose \(Z_H\) uniform with XOR \(Y+\rho+\sum_{i\in C}Z_i\). If
+\(R_0\in H\) draw all \(Z_H\) fair. Only active parties send entries. Never insert a
+deviating public value into this nominal vector.
+
+For a later exposure of \(i\) reconstruct \(w_i\) as above. Edges to already fixed
+parties are known. If \(i=R_0\) obtain \(Y\) on exposure, even on a suppressed delivery,
+and recover \(\rho=Y+\sum_j Z_j\) using the nominal vector. Sample remaining incident
+edges uniformly subject to~\eqref{eq:output} at \(i\) by choosing all but one freely and
+forcing the last. Another vertex remains at each legal loss. Save both endpoint copies.
+Maintain the nominal vertex set even across erased failures and completed releases until
+loss, projecting reports to what is actually live.
+
+Indeed for fixed underlying shares the binary incidence map of a complete graph on \(H\)
+has image the even-parity vectors, since every column is even and a star spans. All
+fibers have the same size. A free recipient mask supplies the remaining parity,
+including for singleton \(H\). When that recipient is still hidden its mask is
+determined for analysis by \(Y+\sum Z\), without a simulator read. After removing a
+vertex satisfying~\eqref{eq:output}, the remaining equations on \(m'\ge 1\) vertices
+have the required parity and exactly \(2^{(m'-1)(m'-2)/2}\) solutions. This count is
+independent of the incident assignment chosen and the earlier sharing. Thus successive
+incident reports have the right law even in an adaptive order, with repeated wires,
+partial openings or failures. This also proves that the nominal vectors impose no
+further constraint on the free gate fields. Live feedback in construction B can depend
+on delivered true \(Y\), which is identical for the fixed input vector on both sides. It
+never calls for disclosing a hidden list to the simulator.
+
+\section{Capacities, comparisons and error bounds}\label{sec:error}
+
+Let \(I\) count input bits, \(O\) output occurrences, \(a_0\) AND gates, \(L_0=ka_0\)
+and \(B_0=k(k-1)a_0+E_0O\). With the parameters above reserve
+\[
+\begin{aligned}
+R_c&=I+O+(3+3D)L_0+\bigl(4N(4+k)+6\bigr)B_0,\\
+ F_c&=kO+(3D+2)L_0+(4Nk+21N+12)B_0,\\
+ R_{\mathrm{all}}&=(1+D)R_c,\qquad F_{\mathrm{all}}=(k-1)(F_c+D R_c),\\
+ P&=8\ell(F_{\mathrm{all}}+1),\qquad T=2P(k-1)R_{\mathrm{all}},\\
+ Q&=4N B_0+mT,\qquad U=k^2Q,\\
+ b&=\max\bigl(1,U(M+2(\lambda+1))B_q\bigr).
+\end{aligned}
+\]
+
+\(R_c\) counts global cells, \(F_c\) global openings excluding registration responses.
+Per correlation the tape and tested openings use \(\le 4Nk+16N\), block comparisons and
+differences \(\le 4s^2(s-1)+s(s-1)+s-1\le 5N\). Twelve more cover compression, duplicate
+checks and use. The six extra cells cover the four compressed fields and two output
+copies. \(T\) counts elementary openings' tables, \(Q\) logical transfers, \(U\)
+physical ones. Packet sizes explain \(b\). Fix these before computing the device word
+lengths. Every procedure has polynomial public capacity, including dummy continuations.
+In construction B there are at most \(U\) public draws of \(L\) bits, one per position.
+These are separate from the wrapper's link count.
+
+Use the pad cost~\eqref{eq:pads} and the position costs
+\eqref{eq:coinA} and~\eqref{eq:coinB}. For \(X=\mathrm A,\mathrm B\)
+the union bound, capped at one, is
+\begin{equation}\label{eq:error}
+\begin{aligned}
+\varepsilon_X
+={}&\varepsilon_{\mathrm{pad}}+U\varepsilon_{\mathrm{pos},X}
++T\,2^{-\lceil m/2\rceil}+F_{\mathrm{all}}(11/14)^\ell\\
+&+(k^2R_c+kL_0+kB_0)2^{-\lambda}+2B_0(3/4)^\lambda\\
+&+\ell F_{\mathrm{all}}R_{\mathrm{all}}\,2^{-2\lambda}
++\varepsilon_{\mathrm{impl}}.
+\end{aligned}
+\end{equation}
+
+\(\varepsilon_{\mathrm{impl}}\) is the sum of explicit per-operation approximation
+tolerances outside the implemented LWE laws. It can be zero for ideal circuit gates,
+fair bits, exact reversible access and the dyadic sampling specified above. Otherwise
+charge the half diamond-norm implementation errors of the actual finite steps, with
+multiplicities including adjoints, by a gate telescope. For index sampling at most
+\(\ell F_{\mathrm{all}} R_{\mathrm{all}}\) draws each reject with probability
+\(\le 1/2\) per attempt. Coupling to unlimited sampling charges the displayed term.
+Under honest equipment a conservative all-honest failure bound under fair service is
+\[
+\min\left(1,\varepsilon_X+E_0\left(e^{-h/18}+e^{-h(\omega-27/32)^2}\right)+B_0 e^{-N/2}\right).
+\]
+
+All terms are negligible for polynomial capacities under the stated hardness and
+negligible implementation budget. Untrusted equipment can cause common setup abort. A
+no-corruption exceptional failure after setup can be charged to sampling errors or
+shortage, or explicitly simulated as an input-free preprocessing failure when permitted.
+The estimates address probabilities of bad outcomes. They assign no decay rate to
+network delay.
+
+\subsection{Order of comparisons}\label{sec:order}
+
+Use the following hybrids, with an entire fixed context and its binary test. This order
+matters in the presence of adaptive selection.
+
+\begin{enumerate}
+\item Apply the exact ordered adapter. In construction A use the closed completion below
+for a terminal stop. Replace the pads on eligible edges, one named slot and edge at a
+time by Section~\ref{sec:quantum}. Other slots can still be real. These comparisons use
+the actual normal instruments. When a tag's public draw by corrupt \(T\) can occur
+before a pad cut, the pad hybrid is still made first in the proof. The subsequent
+statistical change of this tag runs the complete downstream protocol, including those
+pad interventions, as a common continuation.
+
+\item Replace physical positions by the machines in
+Sections~\ref{sec:positions}--\ref{sec:register}. In construction A take the order of
+sequential execution. In construction B one can enumerate a fixed roster of labels
+indexed by slot and position and replace just that label in the otherwise interacting
+system. When the relevant sampling event is reached, its prior state is independent of
+the fresh instance. No event contributes if it is never reached. Within one label the
+uniform programming comparison, target changes and only then use of a private witness
+are in the order specified above. At any computational change, run the whole remaining
+\emph{physical} experiment with the stated changes already made, including other slots,
+reports, online outputs and the final test. A reduction can use the original classical
+labels on its input wires to run honest computations. The simulator has no such access.
+In particular the challenge-column reduction need never generate both decoded bits. They
+are only used as deferred labels after the physical comparison. Fixing entering
+classical prefixes for a supremum bound and summing their original masses costs at most
+one copy of the bound per changed position. Uniform \(P^{*}\) covers even continuations
+that start a fresh slot. No guess of a final corruption set is made.
+
+\item On the changed physical experiment, use the array bijections at each eligible
+registration guard. Run registration and preprocessing on sampled actual records. Bound
+bad successes by elementary, split, common assignment, local product, equation and
+defect estimates in that order. For joint resampling check only the restrictions at the
+actual erasure-cut \(H\). The union estimates can overcount earlier bad successes at
+departed witnesses. Do not discard their histories as a condition on the joint law.
+After that cut use the report rules until the first relevant false acceptance or the end
+of the experiment. On charged bad histories the simulator may enter a total legal
+failure policy, suppressing any unreleased lists if allowed, honoring later corruptions
+and never changing a past release or input. Charge at most their original mass. The same
+estimates apply to later attempts on previously unspent tables.
+
+\item On good mass the translations and incidence counts keep fixed the entire exterior
+transcript and nominal input vector at its agreement boundary. For each input label, all
+ideal answers used by the simulator are exactly the answers of the corresponding
+assigned circuit. Thus replacing actual evaluation and reports by the service and the
+conditional samplers is exact up to the stated bad events. A hidden witness or free
+coordinate is never reported merely because the simulator used it. Equal classical
+controls append equal normal exterior operations. Induction and summation over histories
+include adaptive interactions and arbitrary input correlations.
+\end{enumerate}
+
+These steps define one efficient simulator. It runs the given adversary and queues, the
+input-free port preparation and literal early exposures, the indicated target
+generators, the actual input-free checks and the deferred application. There is no
+search over histories, no conditional quantum resampling and no hidden-state
+reconstruction by inversion of a measurement. The polynomial count for construction A
+uses the stopped reversible \emph{adversary} response and avoids nested executions of
+simulators from earlier calls. All physical-position changes precede the deferred
+application hybrids so that later statistical estimates are made within the changed
+experiment. They cannot be inferred from a computational comparison of whole states.
+
+\section{Proofs of Theorems A and B2}\label{sec:composition}
+
+\subsection{Theorem A for one call at a terminal cut}\label{sec:terminal}
+
+Fix any allowed stopping rule. The closed adversary runs the ordered adapter to that
+cut, freezes its view and the actual corruption record, and saves a mask of surviving
+parties whose final turns occurred. With no more corruptions complete the ordered call
+privately. Preserve fixed entries and use legal explicit defaults for unfilled faulty
+entries. No missing packet in the original network is actually required. Apply the
+completed-call comparison to the test that intersects the reported mask with actual
+survivors, treats malformed masks as empty, keeps the selected results and replaces the
+rest by pending. The simulator may request that same withholding without learning the
+values.
+
+For equality on the real side, at a fixed cut branch let \(X\) be any test effect on the
+retained joint algebra including the reference, transferred equipment, frozen records
+and already released outputs. Ignore all new work, including new public vectors. At a
+completion leaf the test is \(X\). If every child pulls back to \(X\), then the parent
+gives \(\sum_a T_a(X)=X\) by locality. Branch-dependent work therefore disappears by
+backward induction. The private completion does not act on a retained device. Newly
+collected records in an unused private bank are also ignored on this terminal branch.
+Completed outputs already retained never change. This proves the exact real identity and
+hence~\eqref{eq:error} including all pending prefixes. If the cut precedes a change that
+could only act in the private suffix, that change has zero effect on the frozen view. In
+particular the argument does not require synthesizing a frozen normal prefix test in a
+challenge-dependent circuit. The mask is a terminal postprocessing control. No terminal
+simulator is used as a causal oracle.\hfill\(\square\)
+
+\subsection{Theorem A for sequential calls}\label{sec:sequential}
+
+At an ordinary exit every surviving final turn has occurred, no private completion has
+been used, all used ports are retired and no old private work remains except original
+inputs and private delivered results. On later corruption supply these via the old ideal
+record, including any recorded suppression. Pass through the entire caller, coalition
+state, name counters, queued public traffic, global corruption rights and unused stock.
+The ideal preparation sampled the same stock. Reports expose the same classical
+interface. A failed call deletes only its own compartment.
+
+Here is the boundary justification in more detail. Before the pad hybrids the reachable
+incoming stock need not be secure conditional on a full classical read. For a still
+private future slot its collection can be represented in probability calculations by
+commuting the unused measurements to just before their first permitted read, keeping the
+actual authority rule. For any endpoint lost earlier, the read returns the \emph{already
+collected} classical record. No quantum port is restored. For a surviving target edge
+with no such read the joint pullback is exactly the one in Section~\ref{sec:quantum}.
+Prefix decisions never use the hidden records. This proves the pad hybrids on the whole
+bank first. After them the one-call comparison for the remaining stages requires only
+the independent replacement pads inside \(H\) and arbitrary actual mixed keys. It is
+uniform in the other boundary state, even if a suffix test later sees the entire unused
+stock. There is no need for a computational reduction to move or implement a future
+port. All were retired physically before an affected challenge. The argument also
+explains why putting raw unexposed bank answers in the adversary's advice \emph{before}
+the statistical pad comparison would be unjustified.
+
+For at most \(n_{\mathrm{call}}\) calls take unused indices to be identities. Make the
+global pad changes, then the position changes, then replace completed applications in
+invocation order as in Section~\ref{sec:error}. At each ordinary boundary the prefix
+prepares the same permitted state for the adjacent hybrids, and the suffix is a boundary
+test. Pulling its final effect back gives a positive contraction for statistical
+comparisons. Computational suffixes are included at their actual costs in \(P^{*}\).
+Equivalently, after the independent-pad comparisons one can replace the remaining stages
+call by call, using the same prefix and suffix argument. A terminal flag tested before
+any use of the last incomplete call invokes the private completion of
+Section~\ref{sec:terminal} \emph{only} there. Stopping between calls needs no
+completion. Histories skipping an index have zero difference. The triangle inequality
+gives \(\sum_s \varepsilon_{\mathrm{A},s}\), with zero extra scheduling error. This
+proves sequential composition with adaptive inputs at ordinary exits. It assumes no
+reset of a Type~III state. Unbounded on-demand new device oracles after a challenge are
+not supplied by this theorem.\hfill\(\square\)
+
+\subsection{Theorem B2 for fully interleaved calls}\label{sec:concurrent}
+
+Let the environment choose admissions, inputs, queues, actions and corruptions as
+functions of its live view, respecting the public roster, resources and interfaces. Run
+one adapter and a state machine per name with the common preparation and atomic
+cross-name disclosures. At an interleaving event update that name alone, except for
+collection and global corruption. No other party's new private access is needed until
+its own event. Prior to agreement the simulator uses only permitted input-free work and
+exposures. At agreement it submits once. It authorizes each scheduled honest final
+result at the actual turn and supplies no result at an unperformed turn. It never
+completes an unfinished live call privately. When \(T\) never triggers a register it
+stays empty. No public action depends on the timing of a future input.
+
+Fix this one simulator before the test. In Section~\ref{sec:error} the other sessions,
+their internal private wires and live environment form the continuation. For statistical
+changes one can fix the full external path and use the same block/coin transformations
+at the changed slot, preserving its visible history and all external controls. A slot
+stopped before its change contributes zero. For computational changes use the \emph{one
+fresh challenge} at the label actually changed and the entire affected finite
+continuation. Other setup calls have independent coins or simulator-generated targets,
+all polynomial to implement. A global corruption is answered in the same step in all
+slots. The interruption analysis remains per slot. Summing the bounds over the
+provisioned labels gives \(\sum_s \varepsilon_{\mathrm{B},s}\) even when an output in
+one session determines how another proceeds. This is the UC indistinguishability
+statement at the stated interfaces, with one consistent online simulation at all cuts.
+There is no multiplication of operator ratios. For example, even a classical event of
+mass \(2^{-\lambda}\) against zero prevents a finite ratio while preserving negligible
+additive error. Indistinguishability of the LWE experiments supplies only the
+binary-test comparisons used above.\hfill\(\square\)
+
+\section{Theorem B1 and the plain-model UC obstruction}\label{sec:plain}
+
+For this section an authenticated sender identity cannot be forged but packets are
+public, the supplied state is arbitrary, controllers can erase, and there is no external
+setup. The ideal service permits one input submission, private delivery or suppression
+and pending, with no leakage of the honest receiver's choice to the sender. A live
+outside caller can keep its own records and interact while a call is outstanding.
+
+\subsection{A live two-coalition obstruction}\label{sec:coalitions}
+
+For precision, assume the following plain live interface. A coalition can be corrupted
+from entry and use a dummy adversary which relays its classical cross-cut traffic to a
+live environment. The simulator is a polynomial interactive machine independent of the
+environment, with no inverse of that environment. It has no trusted incoming resource
+besides the stipulated ideal circuit ports and ordinary local resources, including its
+side of the supplied equipment. It cannot corrupt a further party invisibly. The
+environment can retain its own purifying or auxiliary systems. There is an efficient
+honest implementation and an efficient public honest service schedule with failure
+\(\delta\), counting abort, missing delivery at the schedule's final observation and
+incorrect output. The schedule can be fixed to serve each direction and local activation
+publicly, with padding, for the ordered protocols considered here. It communicates no
+private output. The untrusted-source quantifier includes that honest implementation. A
+guarantee of eventual success with no efficient distinguishing schedule by itself would
+not imply this hypothesis.
+
+Put one party on the sender side \(A\) and all remaining parties on the receiver side
+\(B\). Both coalitions are legal. \(A\) has independent private fair reference bits
+\(X_0,X_1\). Only \(B\) has a private choice \(C\), uniform independent, and only \(B\)
+should receive \(X_C\). No helper has private data. When the sender coalition is
+corrupt, its ideal submission gives no feedback about \(C\). Under corruption of \(B\)
+there is at most one classical query to the pair. The simulator does not receive a later
+release of the other bit. Let \(\varepsilon_S\) and \(\varepsilon_T\) bound the
+respective UC errors for the following two experiments.
+
+In the first experiment corrupt \(A\) from entry and use a dummy relay. The environment
+privately executes the entire honest \(A\) controller on its own \(X_0,X_1\), servicing
+the honest schedule across the cut and passing through actual incoming traffic. It uses
+the intended sender equipment as its own auxiliary system correlated with the honest
+\(B\) ports. The relay itself can have empty, independent auxiliary equipment. This is a
+legal initial state because the source is unrestricted and the sender is already
+corrupt. Give \(C\) privately to honest \(B\). Hide \(C\) from the relay interface and
+send no environment feedback about the output. Test delivery of the right selected bit
+by the designated observation. Thus the real success probability is at least
+\(1-\delta\). A relay need never be given the two bits as its ideal original input. Its
+input can be a fixed dummy, since the environment implements its behavior.
+
+Use only the interface of a real corrupt \(B\) toward this internal sender. More
+explicitly the sender routine owns its own turns, queues and erasures. It exports the
+posts crossing the cut and public scheduling information. It consumes authenticated
+\(B\) entries supplied by the relay and legal scheduling choices. It ignores any
+unsupported local commands, never discloses its input, and uses fixed padding for a
+missing public instruction or stops the test unsuccessfully. A schedule can be driven by
+the environment, with the relay forwarding \(B\) traffic at the prescribed
+opportunities. Traffic between \(B\) parties can be simulated on that side. Extra public
+copies of \(A\)'s own packets are determined by \(A\)'s actual posts. Reject impossible
+cross-cut histories, extra corruptions or a request for a nonpublic \(A\) operation,
+which cannot be necessary on the honest trace. This enforces a physically reproducible
+sender interface up to submission. The cut with \(A\) a singleton avoids any private
+intra-\(A\) link.
+
+In the ideal comparison, a successful delivery requires the simulator's single submitted
+pair \(Z\) to satisfy \(Z_C=X_C\). Treat a missing submission by the observation as two
+wrong coordinates. The joint distribution of \((X,Z)\) through submission is independent
+of \(C\). Up to that point no response to any simulator command contains \(C\), the
+schedule and sender controls do not use it and the private choice register is
+independent. This holds also for a quantum simulator by induction on its received
+classical controls and local operations. The real delivery test thus implies
+\[
+\begin{aligned}
+\tfrac12\sum_{b=0,1}\Pr[\text{missing or }Z_b\ne X_b]&\le\delta+\varepsilon_S,\\
+\Pr[\text{both coordinates submitted correctly}]&\ge 1-2(\delta+\varepsilon_S).
+\end{aligned}
+\]
+
+The key UC step is the following change of interface. In a second experiment corrupt
+\(B\) from entry. The local machine for \(B\) may include the \emph{code} of the first
+ideal simulator, including all its own private quantum work. Connect its dummy-relay
+conversation to the real honest \(A\) sender, using the sender routine's public schedule
+and causal message translation just described. Supply the first ideal interface locally
+up to its first pair submission. Before that event it has only fixed acknowledgments,
+the fixed dummy corruption and the \(B\)-side equipment. Any initial correlated \(B\)
+systems are now held by corrupt \(B\), with the matching \(A\) part at honest \(A\).
+Extra independent local ancillas can be prepared locally. The choice-independent ideal
+replies require no secret sender input. The machine reads its own classical submission
+wire and stops there. It does not have to simulate delivery. Unsupported conversations
+may terminate unsuccessfully. For each legal prefix the honest sender and the former
+environment's sender use the identical instrument on the identical data, and all other
+operations up to submission are the same on the \(B\) side. Induction gives the same
+joint law of the pair and successful submissions. This argument needs no code for the
+first environment inside its simulator, no copying of a quantum input and no inverse of
+a remote party. It also applies to a non-black-box simulator for the dummy relay, since
+that relay has fixed code and the external sender is live.
+
+The second environment supplies honest \(A\) with the same uniform reference pair and
+tests whether \(B\) returns both bits. In its ideal world, prior to a query the pair is
+independent of the accessible state. Conditional on the one classical choice, the answer
+and all subsequent allowed processing, the other bit is still independent fair. A
+missing query cannot improve the bound. Thus the real pair-test probability is at most
+\(1/2+\varepsilon_T\). Combining gives
+\begin{equation}\label{eq:plain}
+2\delta + 2\varepsilon_S + \varepsilon_T \ge 1/2.
+\end{equation}
+
+This is the extraction obstruction in the spirit of Canetti and Fischlin~\cite{cf},
+proved here directly for the multiplexer. It does not rely on a blanket implication from
+classical commitment impossibility to every quantum functionality. One live dummy-relay
+execution suffices because UC must cover that context. The bound applies to every simulator at this interface,
+including those that never rewind. The quantifier over source states includes
+finite efficient honest resources with inert Type~III factors in a fixed normal state at
+the two sides. Amplifying these factors by the honest matrix algebras yields Type~III
+laboratories and the same probabilities. No approximation of an arbitrary Type~III state
+is involved. The argument is for the plain interface just specified. A resource giving
+authenticated public randomness that a corrupt \(B\) cannot set consistently at honest
+\(A\) invalidates the local simulation step. A terminal closed-strategy simulator may
+instead depend on and invert the entire sender strategy, another failure of that
+step.\hfill\(\square\)
+
+\subsection{Why a live reply cannot be reflected locally}\label{sec:reflection}
+
+For a stopped closed response \(U\) the second attempt uses \(U(2VV^{*}-1)U^{*}\). If an
+environment receives the commitment, retains a classical copy and supplies the reply,
+its copy and processing belong to the dilation of that response. A local operation on
+the simulator cannot restore the untouched environment's initial register after it
+records an orthogonal flag. For instance an initially zero external bit recording the
+first visit is now certainly one and every local trace-preserving operation fixes its
+remote distribution. Redelivering the packet can also be counted by that environment.
+Stopping before a corruption report solves only the report problem. It gives no inverse
+for this external reply. With a balanced independent uniform target, discarding every
+mismatch instead retains exactly \(2^{-L}\) mass over \(L\) independent fair reply
+constraints, with distance at least \(1-2^{-L}\) for a visible success flag. This last
+example refutes that particular substitution only. Inequality~\eqref{eq:plain} supplies
+the separate functionality-level obstruction.
+
+The setup in Section~\ref{sec:register} is local to the implementing protocol and
+authenticates the same freshly generated string to both endpoints upon the receiver's
+single request. A corrupt receiver cannot choose the honest sender's string to match a
+private execution of a simulator. This explains why~\eqref{eq:plain} does not apply to
+that implementation. It makes no claim that mere presence of any CRS suffices. Nor does
+the inequality turn the closed-execution claim into a general concurrency theorem.
+
+\section{Termination with a silent sender}\label{sec:silence}
+
+Consider a cut with sender side \(A\) and receiving side \(C\). One party on each side
+suffices, and the other \(k-2\) parties can be placed in \(C\). Fix the inputs in \(C\).
+Vary a classical input \(x\) in a finite set on side \(A\). Choose an allowed
+initialization in which the restriction to \(C\) is independent of \(x\). For example,
+choose \(x\) externally after the joint device state has been fixed. No oracle, trusted
+notification or other session may announce the missing side's input or failure across
+the cut.
+
+A decision of a fixed honest receiver in \(C\) is irrevocable. Its decision alphabet
+\(Y\) includes any abort symbol. Pending is separate. Allow an arbitrary amount of
+private randomness for the upper bound. Assume the all-honest specification holds under
+\emph{every fair schedule}, including a schedule that delays every event at \(A\) and
+every cross-cut delivery for an arbitrarily long finite prefix. Fairness requires
+eventual service of honest actions and packets, with no upper bound on delays.
+
+In a comparison execution make \(A\) silent from the start. Use a fixed fair local
+service rule on \(C\) with no observations of \(A\). In particular the service rule must
+not relay information by its scheduling choices. It can cycle among the parties and
+pending messages in \(C\), giving each eventually enabled action and packet service.
+Idle opportunities are allowed. For \(n\) opportunities let \(q_n(y)\) be the
+probability that the chosen receiver has decided \(y\). Write \(q(y)\) for its
+increasing limit. Its total mass \(p\) is the probability of ever deciding,
+\emph{including abort}.
+
+\begin{lemma}[Common prefixes]
+For every \(x\) and \(n\) there is a fair, all-honest execution distribution whose final
+decision law \(Q_{x,n}\), with pending used for nontermination, satisfies
+\[
+Q_{x,n}(y)\ge q_n(y)\qquad(y\in Y).
+\]
+\end{lemma}
+
+\begin{proof}
+Run the same \(n\) opportunities with \(A\) honest and delayed. Then serve the entire
+network fairly. Such a suffix can service parties cyclically and deliver outstanding
+traffic in order of posting, interleaving the two tasks. The finite prefix has the
+comparison law on \(C\). Indeed the initial restriction is the same. Given a local
+history, a \(C\) operation uses the same instrument, and a hidden operation on \(A\)
+summed over its outcomes fixes all \(C\) effects. One can simply keep \(A\) idle. More
+generally, the probability of a local history is obtained by composing its local maps on
+the unit. For local Kraus instruments the result belongs to \(C\)'s algebra, so the same
+restricted state suffices. For a more general model require that the local maps preserve
+the local algebra, or take identical full initial device states with the input on an
+unused \(A\) wire and keep \(A\) idle. Irrevocability and any fair continuation give the
+inequality.
+\end{proof}
+
+If only deliveries can be delayed, isolate the two sides by postponing all cross-cut
+packets in both directions. With local Kraus instruments, insert any required \(A\)
+activations between the \(C\) opportunities independently of their outcomes. Along a
+fixed \(C\) history the effects pulled back on \(C\) commute with the \(A\) operators.
+Summing over the hidden \(A\) history therefore leaves the \(C\) probabilities
+unchanged. This also proves the lemma under that service convention.
+
+The all-honest schedules for different \(n\) may be different. There is no assertion
+that an infinite silent all-honest execution is fair.
+
+\subsection{Exact tradeoff for allowed output sets}\label{sec:allowed}
+
+Let \(G_x\) be the acceptable all-honest outputs for input \(x\). Suppose the
+probability of any other result, including nontermination, is at most \(\varepsilon_x\).
+By the lemma and an increasing limit,
+\begin{equation}\label{eq:allowed}
+\sum_{y\notin G_x}q(y)\le\varepsilon_x\qquad\text{for every }x.
+\end{equation}
+
+For a common \(\varepsilon\), define \(v\) as the largest, over probability
+distributions \(\mu\) on \(Y\), of the smallest \(\mu(G_x)\) over \(x\). A maximizer
+exists on a finite alphabet by continuity on the closed probability simplex. When
+\(v< 1\),
+\begin{equation}\label{eq:tradeoff}
+p\le \min\left(1,\frac{\varepsilon}{1-v}\right).
+\end{equation}
+
+Indeed for \(p> 0\) use \(\mu= q/p\) and take an \(x\) with \(\mu(G_x)\le v\). The case
+\(p= 0\) is automatic. If \(v= 1\) there is a universally acceptable output and this
+argument gives no restriction. For distinct required deterministic values numbering
+\(d\ge 2\), \(v= 1/d\) by summing their probabilities and using the uniform
+distribution. Abort has no advantage if it is never acceptable.
+
+\textbf{Consequence for MPC.} Take one honest receiver whose all-honest output is
+another party's bit. This is already a functionality of \(k\) parties. For the silent
+service rule above with only this sender silent, the probability that the receiver ever
+decides is at most \(2\varepsilon\). Thus if termination despite silence is promised
+with probability at least \(1-\beta\), necessarily
+\begin{equation}\label{eq:silence}
+2\varepsilon + \beta \ge 1.
+\end{equation}
+
+For perfect all-honest correctness there can be no decision at all in that silent
+execution. For negligible all-honest error the same obstruction holds up to negligible
+probability. It applies to a promise of eventual \emph{output or explicit abort}, to
+static or adaptive faults, and to entangled commuting laboratories. A single static
+silent fault is within the corruption budget. There is no reliance on an agreement
+impossibility theorem, a hardness conjecture or a clock.
+
+For a polynomial-work experiment, inequality~\eqref{eq:allowed} applies directly to each admissible
+finite prefix with an admissible fair continuation. It rules out a conflicting
+polynomial-work progress guarantee. Passing to \(p\) uses a uniform all-fair-schedules
+correctness bound at the fixed parameter. A bound proved only against polynomial-work
+tests does not justify taking arbitrary limits in the security parameter.
+
+\textbf{Sharpness.} For this single-receiver decision problem assume a sampler for a
+proposed subdistribution \(q\) satisfying~\eqref{eq:allowed}, with total mass at most
+one, and nonempty \(G_x\). At entry choose \(y\) with mass \(q(y)\) and decide it
+immediately on that branch. With the remaining mass wait for the sender's \(x\) and
+choose an acceptable value. Every fair all-honest schedule has exactly the errors
+in~\eqref{eq:allowed} and the silent decision probability is \(p\). In particular taking
+a maximizing \(\mu\) scaled to the right side of~\eqref{eq:tradeoff} attains that bound.
+This shows optimality of the information bound. The example uses sampling only to
+establish sharpness in the larger class with coins. It makes no claim to realize MPC
+privacy or supply a trusted source. For perfect correctness the wait-for-input case
+needs no sampling.
+
+\subsection{Random outputs and exact overlap}\label{sec:random}
+
+Let the target all-honest output distribution be \(P_x\) on \(Y\), extended by zero at
+pending. Suppose the actual distribution under every fair all-honest schedule has total
+variation distance at most \(\delta_x\) from \(P_x\). Here total variation is the
+maximum probability difference over events. On a finite alphabet this equals the sum of
+positive coordinate differences, by taking exactly the coordinates with positive
+difference. Then every silent subdistribution satisfies
+\begin{equation}\label{eq:overlap}
+\sum_y\max(q(y)-P_x(y),0)\le\delta_x\qquad\text{for each }x.
+\end{equation}
+
+Apply the common-prefix lemma to the positive coordinates for \(q_n\) and take the
+limit. Conversely~\eqref{eq:overlap} is enough to extend \(q\) to a full distribution
+with those error budgets for each \(x\). Fill the missing mass \(1-p\) from the
+coordinate deficits \(\max(P_x(y)- q(y), 0)\). Their total equals \(1-p\) plus the
+positive excess in~\eqref{eq:overlap}, so enough is available. This adds no positive
+excess. Sampling the residual distribution after receipt of \(x\) implements the
+extension in the same single-receiver experiment. With zero error the exact maximal
+silent mass is therefore
+\[
+\sum_y\min_x P_x(y).
+\]
+
+For example two distributions \((3/4,1/4)\) and \((1/4,3/4)\) allow mass \(1/2\) before
+receipt. This distinguishes a real information requirement from an unconditional demand
+to wait for every party.
+
+The obstruction leaves room for ideal worlds that permit indefinite non-delivery or
+require termination only when everyone participates. It does not rule out asynchronous
+privacy with those semantics. The compiler in Section~\ref{sec:machine} uses precisely
+such a delivery policy.
+
+\subsection{Finite observations and approximate common prefixes}\label{sec:approx}
+
+The silence proof has a version that separates actual early information from scheduling.
+Fix \(n\) receiving-side opportunities and write \(p_n\) for the total decision mass by
+that prefix. Suppose for every \(x\) some allowed fair honest run has receiving-side
+prefix distribution within \(\eta_x(n)\) in total variation of the silent prefix through
+\(n\), including the decision flag and value. A half predual bound on the joint visible
+classical and quantum records suffices by contraction. No independence of the
+approximation errors is needed. For every event \(E\) of decided values,
+\[
+q_n(E)\le P_x(E)+\delta_x+\eta_x(n)
+\]
+under the distributional accuracy premise of Section~\ref{sec:random}. Indeed the silent
+event differs from the corresponding honest prefix event by at most \(\eta_x(n)\),
+irrevocability puts that prefix event inside the eventual event, and accuracy gives the
+remaining inequality. Maximizing over \(E\) gives the positive-excess
+formula~\eqref{eq:overlap} with \(\delta_x+\eta_x(n)\). For allowed sets the same
+argument with the bad event gives
+\[
+p_n(1-v)\le\max_x\bigl(\varepsilon_x+\eta_x(n)\bigr).
+\]
+
+In particular, for two opposite required bits the sharper asymmetric statement is
+\[
+p_n+q_n(\mathrm{abort})\le\varepsilon_0+\varepsilon_1+\eta_0(n)+\eta_1(n).
+\]
+
+Both bad events count abort, and any other invalid symbol is also counted twice. This
+strengthens the bound when explicit abort has positive mass. With exact common prefixes
+it is sharp for any silent distribution on \(\{0,1,\mathrm{abort}\}\) obeying the
+individual error inequalities, by the sampler of Section~\ref{sec:allowed}. With limits
+one may replace the right side by its liminf if the comparison is available along an
+unbounded sequence of \(n\) at the fixed security parameter. No such limit is taken for
+a computational security statement. In particular in the clock-free protocol an
+indefinitely absent first frame gives no evidence supporting a positive mass of abort
+decisions.
+
+\section{The packet cost of enforcing the order}\label{sec:packets}
+
+\begin{proposition}[Packet lower bound]
+For \(R\) data rounds with the ordering constraints below, a completed
+fault-free execution needs at least \((2R+1)k(k-1)/2\) point-to-point
+packets. This holds on every such deterministic trace and almost
+surely under the zero-error hypotheses of Section~\ref{sec:randompackets}.
+The handshakes in Section~\ref{sec:machine} attain equality.
+\end{proposition}
+
+There is a deterministic cost to enforcing the order in Section~\ref{sec:machine}. The
+lower bound concerns that scheduling task alone.
+
+Use point-to-point links with no forwarding certificates, delivery acknowledgments
+supplied by the network, shared writable object or global clock. Each packet has one
+destination. Consider deterministic public control rules on a dummy core with fixed
+public inputs and empty data. A faulty party may issue any packet under its own
+identity. A receiver observes only its own actions and incoming packets, with no
+information about undelivered posts. Require progress in fair fault-free executions and
+the following order at every prefix even with \(k-2\) faulty parties.
+
+\begin{itemize}
+\item For \(i< j\), if both are still honest at \(S(j,r)\), then \(S(i,r)\) has
+occurred, for \(1\le r\le R+1\).
+
+\item For \(i< j\), if both are still honest at \(S(i,r+1)\), then \(L(j,r)\) has
+occurred, for \(1\le r\le R\).
+
+\item A party's own events alternate \(S(i,r)\), \(L(i,r)\), \(S(i,r+1)\). A packet can
+be posted as part of an event. A received packet enabling an event is read before the
+event.
+\end{itemize}
+
+\begin{lemma}[Direct evidence]
+Consider a completed fault-free trace, and two distinct parties \(u\) and \(v\). Suppose
+an event \(e\) of \(u\) has to precede an event \(f\) of \(v\) whenever both remain
+honest through \(f\). Some packet sent directly from \(u\) to \(v\) at or after \(e\)
+must be received by \(v\) by the time it performs \(f\).
+\end{lemma}
+
+\begin{proof}
+Otherwise keep the prefix just before \(e\). Freeze \(u\), and allow all parties except
+\(u\) and \(v\) to be faulty. They can be corrupt from entry and follow the public trace
+up to this prefix. Supply \(v\) with exactly its subsequent local service and receipts
+through \(f\). Every receipt from \(u\) is already posted. Every other sender can
+reproduce its own packets in the public trace. No party needs to forge \(u\)'s identity.
+The deterministic local history of \(v\) is unchanged, so it performs \(f\) without
+\(e\). Even if eventual service is required, this is a finite order violation and \(u\)
+can be served later.
+\end{proof}
+
+Apply the lemma for each \(i< j\) from \(S(i,r)\) to \(S(j,r)\) for \(R+1\) upward
+packets and from \(L(j,r)\) to \(S(i,r+1)\) for \(R\) downward packets. The upward
+windows for the same link are disjoint because \(S(j,r)\) precedes \(L(j,r)\), which
+precedes \(S(i,r+1)\). The downward windows are disjoint because \(S(i,r+1)\) precedes
+\(S(j,r+1)\), which precedes \(L(j,r+1)\). Different directed links count different
+packets. Consequently at least
+\begin{equation}\label{eq:packets}
+(2R+1)k(k-1)/2=Rk(k-1)+k(k-1)/2
+\end{equation}
+packets are necessary on every completed fault-free trace of this class. The two posting
+times in Section~\ref{sec:machine} attain equality. In particular a separate all-to-all
+acknowledgment phase after every data round would be unnecessary. The bound leaves open
+implementations with a different order requirement, transferable evidence, a different
+network service or a private output action that need not be ordered.
+
+\subsection{Zero-error randomized and quantum controllers}\label{sec:randompackets}
+
+The packet lower bound of Section~\ref{sec:packets} also holds almost surely for
+discrete randomized controllers and local commuting instruments under the following
+explicit conditions. All visible finite transcripts and event labels are countable, and
+the same all-honest initialization is allowed on the remaining honest systems under
+static faults. Remote controllers can emit arbitrary packets under their own names
+without using those systems. Honest local actions depend only on local history. For the
+quantum version take local Kraus instruments in commuting algebras. Order safety must
+hold with probability one for each allowed schedule and fault strategy. There are no
+external subroutine calls carrying evidence. The conclusion is about the point-to-point
+ordering layer.
+
+Otherwise a positive-mass completed finite visible trace lacks the direct evidence for
+some ordered pair \(e,f\) of Section~\ref{sec:packets}. Refine by the necessary
+classical local histories on the two parties, still at positive mass. Fix this trace as
+a script. Before \(e\) replay all outside packets by their own now-faulty senders.
+Preserve the two honest parties' local actions and receipts through that prefix. Then
+freeze the first and drive the second through \(f\) on the same receipts. The absence of
+direct evidence ensures every required genuine packet was already posted. The script
+need not force a private random outcome. It has a positive probability of the specified
+local branches. For classical tapes this follows by projecting the positive-mass
+original event. For the operator version fix the trace's classical controls, move all
+outside Kraus operators past the two honest local products and omit the outside outcome
+restrictions. Their product instrument has effect \(\le 1\). Any omitted suffix of the
+frozen party also has effect \(\le 1\) and commutes with the second party's later
+operations. Thus the retained two-party branch has mass at least the original trace
+mass. Off-script behavior may be completed by an arbitrary legal rule. This gives
+positive probability of a finite order violation, a contradiction. Countability and the
+same disjoint windows now give the bound almost surely and hence in expectation for
+almost surely completed honest traces. Negligible-error order or nonreplayable external
+certificates would require a different argument.
+
+\section{Irreversible turns in Type~III laboratories}\label{sec:loss}
+
+The ordered premise is consequential when the base protocol uses adaptive corruption and
+irreversible private operations. The following is an obstruction to an \emph{interface
+conversion} that runs a simultaneous batch and later tries to present the pre-turn state
+of an early-corrupted party. It does not assert that every protocol for its
+functionality is impossible.
+
+Here is the obstruction inside any nonzero Type~III laboratory \(D\) acting on \(H\). It
+is also an example failing the recovery criterion in Section~\ref{sec:criterion}. Recall
+that a projection \(P\) is finite if no partial isometry in \(D\) has initial projection
+\(P\) and final projection a proper subprojection of \(P\). The unit is not finite.
+Hence there exists \(V\) in \(D\) with \(V^{*}V= 1\) and \(VV^{*}\) strictly below 1.
+Put
+\[
+E=1-VV^*,\qquad W=VE,\qquad F=WW^*.
+\]
+
+\(E\) is nonzero, \(W^{*}W= E\), and \(F\le VV^{*}\), so \(E\) and \(F\) are orthogonal
+equivalent projections. Take a unit vector \(\xi\) in the range of \(E\) and put
+\(\eta= W\xi\). These are orthonormal. The two normal vector states on \(D\) given by
+\((\xi+\eta)/\sqrt{2}\) and \((\xi-\eta)/\sqrt{2}\) are perfectly distinguished by the
+projection
+\[
+P=(E+F+W+W^*)/2.
+\]
+
+Indeed \(W\) maps \(\xi\) to \(\eta\) and \(W^{*}\) maps \(\eta\) to \(\xi\). \(W\)
+vanishes on the range of \(F\) and \(W^{*}\) vanishes on the range of \(E\). These
+identities also give \(P^2= P= P^{*}\) by multiplication.
+
+Consider the two-outcome instrument with Kraus operators \(E\) and \(1-E\), retaining
+the classical outcome. The outcome probabilities are \(1/2\) each for both preparations.
+Even with the outcome, the surviving vector state on the first branch is that of \(\xi\)
+and on the second it is that of \(\eta\), for either sign. The entire classical and
+quantum result is identical, even as a state on the ambient bounded operators. The fixed
+input sign is not provided on an additional port.
+
+A common recovery map on this result must give the same probability \(b\) for \(P\) on
+both inputs. The desired probabilities are 1 and 0. At least one absolute error is at
+least \(1/2\). This argument includes arbitrary common extra processing and independent
+auxiliary systems. It excludes neither a model giving access to an undo register nor a
+simulator with extra specified information about the preparation.
+
+Thus hiding a public send cannot generally defer the physical measurement that produced
+it. The same example shows why the private completion in Section~\ref{sec:composition}
+cannot retain arbitrary unfinished honest memory. A later legitimate \(P\) test on that
+lab can observe the change. An effect on a commuting outside system is unchanged when
+the measurement outcome is forgotten.
+
+\subsection{Exact local recovery and sharp minimax loss}\label{sec:criterion}
+
+Fix a classical pre-turn record and a local laboratory \(D\) within the joint
+future-test algebra \(M\). Accessible classical outcomes are \(a\), concealed indices
+\(b\). A finite turn has local operators \(L_{ab}\) with
+\(\sum_{a,b} L_{ab}^* L_{ab}=1\). No other register carries the update. Conditional
+local recoveries \(U_a\) in the Heisenberg direction are normal unital completely
+positive maps. Exact universal recovery means
+\begin{equation}\label{eq:recovery}
+\sum_{a,b} L_{ab}^* U_a(X) L_{ab}=X\qquad\text{for every }X\in M.
+\end{equation}
+
+For each accessible outcome the exact local recovery criterion is
+\begin{equation}\label{eq:center}
+L_{ab}^* L_{ac}\in Z(M)\qquad\text{for every fixed }a\text{ and all }b,c.
+\end{equation}
+Here \(Z(M)\) is the center of the joint future-test algebra. The condition is necessary
+and sufficient for~\eqref{eq:recovery}. This presumes reconstructibility of the
+classical pre-turn record. Mathematical existence does not supply an efficient physical
+interface.
+
+\paragraph{Necessity.}
+
+Indeed a single completely positive summand \(\Phi\) is dominated in completely positive
+order by the identity. Apply both to the positive two-by-two block with rows \((1,X)\)
+and \((X^{*},X^{*}X)\). The smaller positive block annihilates \((-Xv,v)\) for every \(v\)
+because the larger does. Its first row gives \(\Phi(X)=\Phi(1)X\). Taking adjoints gives
+\(\Phi(X)=X\Phi(1)\). Thus each diagonal product is central. Within one outcome replace
+two operators \(L,J\) by \((L\pm J)/\sqrt{2}\) and then by \((L\pm iJ)/\sqrt{2}\). Each
+change mixes only indices with the same \(U_a\), so its two contributions
+still sum to the original pair. The differences of the new diagonal
+products are \(L^*J+J^*L\) and \(i(L^*J-J^*L)\), respectively. Both are
+central, giving the cross products by polarization.
+
+\paragraph{Sufficiency.}
+
+Conversely form a row \(L\) for one \(a\) with polar decomposition \(VQ\),
+\(Q=\sqrt{L^*L}\). The entries of \(Q\) belong to \(D\cap Z(M)\). Entries of \(V\) lie
+in \(D\) by strong convergence of \(L(Q+t1)^{-1}\) as \(t\) decreases to zero, using
+spectral calculus on the support of \(Q\). With \(\Delta(X)\) the repeated diagonal and
+\(P=1-VV^{*}\), put \(U_a(X)=V\Delta(X)V^{*}+PXP\). This is local and unital. Since
+\(PL=0\) and \(V^{*}VQ=Q\), one has \(L^{*}U_a(X)L=Q\Delta(X)Q=(L^{*}L)\Delta(X)\). Sum
+diagonal entries and outcomes to get \(X\). No condition between distinct accessible
+outcomes is required.
+
+\paragraph{Minimax loss under pinching.}
+
+There is an exact minimax strengthening of Section~\ref{sec:loss}. Within any nonzero
+Type~III algebra take its proper isometry \(V\) and \(E=1-VV^{*}\). For \(d\ge 2\) use
+the orthogonal projections \(V^j E(V^{*})^j\) for \(0\le j<d-1\) and the remainder
+\(V^{d-1}(V^{*})^{d-1}\). Orthogonality and the sum follow by telescoping. Perform their
+projective measurement, retaining the label. Minimize, over common recovery channels,
+the worst absolute effect error on arbitrary input states with the old outcome label
+hidden from the final test. This value is exactly
+\begin{equation}\label{eq:pinching}
+1-1/d.
+\end{equation}
+
+For a unit vector \(\xi\) in the range of \(E\), put \(\xi_j=V^j\xi\), \(0\le j<d\). The
+\(d\) normalized Fourier superpositions \(d^{-1/2}\sum_j \exp(2\pi i lj/d)\,\xi_j\) have
+identical postmeasurement states including the label. Before measurement they are
+perfectly distinguished in the lab by the Fourier projections within the matrix units
+\(V^j E(V^{*})^k\). These projections are orthogonal and sum to at most one. A common
+recovered state gives one of them probability at most \(1/d\) instead of one. Conversely
+forget the label and leave the measured system alone. Pinching by the \(d\) projections
+equals the average of the \(d\) powers of conjugation by the unitary assigning
+consecutive \(d\)-th roots of unity to these projections. Indeed, if the
+projections are \(P_j\) and \(U=\sum_j e^{2\pi i j/d}P_j\), then
+\[
+ \frac1d\sum_{r=0}^{d-1}U^r X(U^*)^r=\sum_{j=0}^{d-1}P_j X P_j,
+\]
+since the phases for every off-diagonal block sum to zero. One term
+in the average is the identity channel. The
+difference on any effect is therefore at most \(1-1/d\), even with commuting spectators.
+This method uses a corner inside the given algebra and never approximates it by finite
+matrices. It quantifies the danger of retaining unfinished private memory after the
+private completion used for terminal security.
+
+\section{Two distinct composition requirements}\label{sec:boundary}
+
+\subsection{Passing state across a boundary}\label{sec:passing}
+
+Take a single private classical bit initially 0, a special case of classical control
+alongside any of the allowed algebras. A first call returns a fixed symbol in either of
+two implementations. In one implementation it leaves the bit 0, in the other it sets it
+to 1. The first-call outputs agree exactly, as do all tests without this private port. A
+second call that legitimately reads and returns the bit produces disjoint output
+distributions. Equivalently a subsequent corruption that exposes the bit can distinguish
+the two boundary states. This is an interface example, independent of computational
+hardness. Restricting both calls to a promised fresh initialization also fails to
+justify passing the old state without a proof of that promise.
+
+\subsection{Terminal simulation and live simulation}\label{sec:causality}
+
+Consider a two-turn interface. First a live observer receives a bit \(b\). Then it
+supplies a bit \(c\). The reference behavior emits a fair \(b\) before seeing \(c\). An
+alternative interface releases its first bit only after receipt of \(c\). For each
+preselected \(c\) one can reproduce the exact terminal pair by sampling the same
+distribution after both steps. A caller that waits for \(b\) before supplying \(c\)
+cannot interact in this order with the alternative interface. If the first bit must come
+from that interface, no amount of terminal distribution matching supplies the missing
+causal action. This example concerns the order of permitted ports. It does not exclude a
+simulator that really is allowed to generate that bit early. The causal premise in
+Section~\ref{sec:composition} fixes one simulator and specifies its ports before the
+comparison of completed histories.
+
+\section{Comparison with the literature}\label{sec:comparison}
+
+The works in this section serve only to position the results. The
+proofs do not depend on any 2025 or 2026 preprint.
+
+\subsection{Universally composable security and rewinding}
+
+Canetti and Fischlin~\cite{cf} identify the plain-model obstruction
+for UC commitments. Canetti, Kushilevitz and Lindell~\cite{ckl} study
+the limitations of two-party UC computation more generally. Our
+comparison fixes a private multiplexer, two possible corrupt coalitions
+and one efficient honest schedule. The proof counts the probability of
+getting both reference bits from a single submission, keeping the
+honest delivery error explicit. Unruh~\cite{unruh} develops quantum UC
+for multiparty computation. Here the ports, the observation of an
+unfinished call and the timing of an ideal submission are explicit
+parts of the security assertion. Those choices determine which
+compositions the assertion covers.
+
+For comparison with Goyal, Liu-Zhang and Song~\cite{glzs} and
+Bartusek et al.~\cite{bartusek}, consider what a simulator must be
+able to reverse. Theorem A grants the entire finite response circuit,
+including dephasing copies, queues and a flag for the first new
+corruption request. Its reflection can act on all of that work.
+A live environment can retain a visit flag outside the simulator's
+control. Section~\ref{sec:reflection} shows why this one bit matters
+even if the distribution of a finished conversation can be reproduced.
+
+The distinction between a terminal test and an interactive one also
+provides a way to compare with Coladangelo et al.~\cite{coladangelo},
+Chiesa et al.~\cite{chiesa} and Bartusek and Januzelli~\cite{bj}.
+There are three separate questions here. Can the response be stopped
+before handing over an exposed state? Can the environment feed an
+output directly into a different outstanding session? Can the
+simulator answer the next request without learning that future input?
+The stopped circuit addresses the first question. Theorem B2 allows
+the second behavior and supplies the third capability by committing
+to the simulated public value at the first authenticated request.
+Neither repeated invocation of the terminal simulator nor an
+assumption of inverse access to the environment enters this proof.
+
+\subsection{Device independence, channels and tasks}
+
+Static dishonest-majority DI-MPC with private channels predates this work. Batra, Chen, Jain and
+Zhang~\cite{bcjz} give that earlier result. In the present model
+packets are public and a new corruption can intervene between a send
+and installation. A proof must account for the installed value, the
+original outgoing value and the private data already erased by the
+sender. Section~\ref{sec:application} does so even when those two
+values differ. Honest erasure, isolation and a pre-provisioned bank
+of ports are substantive assumptions here.
+
+Batra, Chakraborty, Jain and Kapshikar~\cite{bcjk} study a
+bounded-storage setting. Our statistical estimates allow arbitrary
+normal exterior memory. The computational comparisons impose a
+separate bound on active quantum work and advice. For comparison
+with the sequential R\'enyi rigidity compiler of Arqand, Kundu and
+Tan~\cite{akt}, our device receives a whole question word in one
+invocation. The proof bounds joint agreement and guessing mass before
+any division by a passing probability. It then estimates the predual
+norm of the extracted blocks directly. Chakraborty's device-independent
+conference key agreement (DI-CKA)~\cite{chakraborty} concerns a shared
+key. Here even the honest-edge pads are intermediate records that
+may later be exposed, and the outputs are individual lists of
+circuit values.
+
+Two further points of comparison for device-independent cryptography
+are Guo, Kitagawa and Liang~\cite{gkl} and Arora, Kolhe and
+Leichtle~\cite{akl}. In comparing the physical resources, the relevant
+unit here is a distinct one-use port for each party and name. No
+freshness of a reused device is inferred from an earlier test. In
+comparing the resulting service, the authenticated trigger is a
+classical setup action by the transfer receiver. It neither tests a
+device nor supplies a private channel. These distinctions separate
+the statistical role of the untrusted state from the computational
+role of the public matrix.
+
+\section*{Mathematical inputs and reproducibility}
+
+The operator arguments use spectral calculus, cyclic representations,
+Jordan decomposition, Stinespring dilation and the cyclic-separating
+form of Tomita--Takesaki theory~\cite{takesaki}. We specified the
+modular identities and the domains used in the extraction estimate.
+The concentration estimates are applications of the independent
+bounded-variable inequality of Hoeffding~\cite{hoeffding}. The stopped
+reflection calculation is given explicitly in the setting of quantum
+rewinding studied by Watrous~\cite{watrous}. The accompanying
+\texttt{verify.py} checks finite instances of the scheduling,
+algebraic and probability identities. They do not certify an
+asymptotic hardness assumption or a general security theorem.
+
+\section*{Acknowledgments and Author Contributions}
+
+Qian Peng and Peiwei Wu conceived the research program, formulated the algorithmic framework and proof strategy, reviewed and revised the manuscript, and take responsibility for the content of the paper. AI assistants (Antigravity and Codex) contributed to proof exploration, verification scripting, and manuscript drafting.
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{.35em}
+
+\bibitem{pw-adaptive}
+Q. Peng and P. Wu.
+\emph{Adaptive Sourceless Device-Independent Post-Quantum Multi-Party Computation and Everlasting Privacy Obstruction}.
+Zenodo, January 1, 2027.
+\href{https://doi.org/10.5281/zenodo.25860001}{doi:10.5281/zenodo.25860001}.
+
+\bibitem{pw-batch}
+Q. Peng and P. Wu.
+\emph{Sourceless Device-Independent Post-Quantum Batch Oblivious Transfer, Active Two-Party Computation, and Bilateral Certified Deletion}.
+Zenodo, January 1, 2027.
+\href{https://doi.org/10.5281/zenodo.25859495}{doi:10.5281/zenodo.25859495}.
+
+\bibitem{pw-foundations}
+Q. Peng and P. Wu.
+\emph{Device-Independent Post-Quantum Multi-Party Foundations}.
+Zenodo.
+\href{https://doi.org/10.5281/zenodo.25847832}{doi:10.5281/zenodo.25847832}.
+
+\bibitem{takesaki}
+M. Takesaki.
+\emph{Tomita's Theory of Modular Hilbert Algebras and its Applications}.
+Lecture Notes in Mathematics 128, Springer, 1970.
+
+\bibitem{hoeffding}
+W. Hoeffding.
+Probability inequalities for sums of bounded random variables.
+\emph{Journal of the American Statistical Association} 58 (1963), 13--30.
+
+\bibitem{watrous}
+J. Watrous.
+Zero-knowledge against quantum attacks.
+\emph{SIAM Journal on Computing} 39 (2009), 25--58.
+
+\bibitem{cf}
+R. Canetti and M. Fischlin.
+Universally composable commitments.
+In \emph{Advances in Cryptology---CRYPTO 2001}, 2001, 19--40.
+
+\bibitem{ckl}
+R. Canetti, E. Kushilevitz and Y. Lindell.
+On the limitations of universally composable two-party computation.
+In \emph{Advances in Cryptology---EUROCRYPT 2003}, 2003, 179--198.
+
+\bibitem{unruh}
+D. Unruh.
+Universally composable quantum multi-party computation.
+In \emph{Advances in Cryptology---EUROCRYPT 2010}, 2010, 486--505.
+
+\bibitem{glzs}
+Goyal, Liu-Zhang and Song.
+In \emph{Advances in Cryptology---CRYPTO 2024}, 2024.
+
+\bibitem{bartusek}
+Bartusek et al.
+\href{https://arxiv.org/abs/2406.06914v1}{arXiv:2406.06914v1}, 2024.
+
+\bibitem{coladangelo}
+Coladangelo et al.
+\href{https://arxiv.org/abs/2506.22961v2}{arXiv:2506.22961v2}, 2025.
+
+\bibitem{chiesa}
+Chiesa et al.
+In \emph{Theory of Cryptography---TCC 2025}, 2025.
+
+\bibitem{bj}
+Bartusek and Januzelli.
+\href{https://arxiv.org/abs/2609.39844v1}{arXiv:2609.39844v1}, 2026.
+
+\bibitem{bcjz}
+Batra, Chen, Jain and Zhang.
+\href{https://arxiv.org/abs/2610.01421v3}{arXiv:2610.01421v3}, 2026.
+
+\bibitem{bcjk}
+Batra, Chakraborty, Jain and Kapshikar.
+\href{https://arxiv.org/abs/2404.11283v4}{arXiv:2404.11283v4}, 2024.
+
+\bibitem{akt}
+Arqand, Kundu and Tan.
+\href{https://arxiv.org/abs/2610.00444v1}{arXiv:2610.00444v1}, 2026.
+
+\bibitem{chakraborty}
+Chakraborty.
+\href{https://arxiv.org/abs/2611.05509v1}{arXiv:2611.05509v1}, 2026.
+
+\bibitem{gkl}
+Guo, Kitagawa and Liang.
+\href{https://arxiv.org/abs/2609.26448v1}{arXiv:2609.26448v1}, 2026.
+
+\bibitem{akl}
+Arora, Kolhe and Leichtle.
+\href{https://arxiv.org/abs/2612.22955v1}{arXiv:2612.22955v1}, 2026.
+
+\end{thebibliography}
+\end{document}
